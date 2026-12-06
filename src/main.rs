@@ -57,7 +57,7 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Compare the configured primary and backups of a direct TCPMux entry.
+    /// Compare configured primary and backup routes of a direct multiplexed entry.
     Pathcheck {
         #[arg(short, long, default_value = "/etc/sortun/config.toml")]
         config: PathBuf,
@@ -165,6 +165,7 @@ fn main() -> Result<()> {
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {
+                println!("Transport: {}", report.transport);
                 for path in &report.paths {
                     let role = if path.primary { "primary" } else { "backup" };
                     let rtt = path

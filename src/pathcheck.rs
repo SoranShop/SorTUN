@@ -1,4 +1,4 @@
-//! An on-demand comparison of the authenticated direct TCPMux paths of one config.
+//! An on-demand comparison of authenticated paths on a direct multiplexed entry.
 use std::time::Duration;
 
 use anyhow::{bail, Result};
@@ -11,6 +11,11 @@ use crate::config::{Config, Encryption, Mode, Role, TransportKind};
 use crate::crypto::Crypto;
 use crate::mux::{MuxSession, SessionConfig, Side};
 use crate::proto::{Open, STATUS_OK};
+#[cfg(feature = "quic")]
+use crate::session::quic::QuicSession;
+use crate::session::Session;
+#[cfg(feature = "quic")]
+use crate::transport::quic::{QuicDialer, QuicSettings};
 use crate::transport::{Dialer, Settings};
 
 const MAX_PATHS: usize = 8;
@@ -21,6 +26,7 @@ const SAMPLE_GAP: Duration = Duration::from_millis(100);
 
 #[derive(Debug, Serialize)]
 pub struct PathReport {
+    pub transport: &'static str,
     pub paths: Vec<PathReading>,
     /// A recommendation only. This command never changes the configuration.
     pub recommended: Option<String>,
@@ -88,14 +94,29 @@ fn recommend(paths: &[PathReading]) -> Option<String> {
 }
 
 fn plan(config: &Config, samples: u8) -> Result<Vec<&str>> {
-    if config.role != Role::Entry
-        || config.mode != Mode::Direct
-        || config.tunnel.transport != TransportKind::Tcpmux
+    if config.role != Role::Entry || config.mode != Mode::Direct {
+        bail!("pathcheck requires a direct entry configuration");
+    }
+    let kind = config.tunnel.transport;
+    if !matches!(
+        kind,
+        TransportKind::Tcpmux
+            | TransportKind::Ws
+            | TransportKind::Wss
+            | TransportKind::Kcp
+            | TransportKind::Quic
+    ) || !config.mux().enabled
     {
-        bail!("pathcheck requires a direct TCPMux entry configuration");
+        bail!("pathcheck requires TCPMux, WS/WSS/KCP with mux enabled, or QUIC");
+    }
+    if kind == TransportKind::Quic && !cfg!(feature = "quic") {
+        bail!("pathcheck: QUIC is not compiled into this binary");
+    }
+    if kind == TransportKind::Kcp && !cfg!(feature = "kcp") {
+        bail!("pathcheck: KCP is not compiled into this binary");
     }
     if config.tunnel.encryption == Encryption::None {
-        bail!("pathcheck requires an encrypted TCPMux configuration");
+        bail!("pathcheck requires encryption");
     }
     if !(1..=MAX_SAMPLES).contains(&samples) {
         bail!("samples must be between 1 and {MAX_SAMPLES}");
@@ -116,12 +137,42 @@ fn plan(config: &Config, samples: u8) -> Result<Vec<&str>> {
     Ok(paths)
 }
 
+struct PathSession {
+    session: Session,
+    // Keep the QUIC endpoint alive for the lifetime of the test streams.
+    #[cfg(feature = "quic")]
+    _quic: Option<QuicDialer>,
+}
+
+async fn connect(config: &Config, address: &str, crypto: &Crypto) -> std::io::Result<PathSession> {
+    let mux = config.mux();
+    let tuning = config.tuning();
+    let sessions = SessionConfig::new(&mux);
+    #[cfg(feature = "quic")]
+    if config.tunnel.transport == TransportKind::Quic {
+        let options = config.tunnel.quic.clone().unwrap_or_default();
+        let quic = QuicSettings::new(crypto.psk(), &options, &mux, &tuning)?;
+        let dialer = QuicDialer::new(address, options.sni.as_deref(), &quic)?;
+        let connection = dialer.connect().await?;
+        return Ok(PathSession {
+            session: Session::Quic(QuicSession::new(connection, &sessions, SAMPLE_LIMIT)),
+            _quic: Some(dialer),
+        });
+    }
+    let settings = Settings::new(&config.tunnel, config.kcp());
+    let dialer = Dialer::new(&settings, address, &tuning)?;
+    let link = channel::connect(&dialer, crypto, &[]).await?;
+    Ok(PathSession {
+        session: Session::Kmux(MuxSession::over(link, Side::Client, sessions)),
+        #[cfg(feature = "quic")]
+        _quic: None,
+    })
+}
+
 /// Open a temporary authenticated session to each configured address in order. Never
 /// use the running tunnel's session pool or change which route it selects.
 pub async fn check(config: &Config, samples: u8) -> Result<PathReport> {
     let addresses = plan(config, samples)?;
-    let settings = Settings::new(&config.tunnel, config.kcp());
-    let tuning = config.tuning();
     let crypto = Crypto::new(&config.tunnel.token, config.tunnel.encryption).with_mux(true);
     let mut frame = Vec::new();
     Open::probe("").encode(&mut frame);
@@ -139,15 +190,11 @@ pub async fn check(config: &Config, samples: u8) -> Result<PathReport> {
             jitter_ms: None,
         };
         let started = Instant::now();
-        let link = timeout(CONNECT_LIMIT, async {
-            let dialer = Dialer::new(&settings, address, &tuning)?;
-            channel::connect(&dialer, &crypto, &[]).await
-        })
-        .await;
-        if let Ok(Ok(link)) = link {
+        if let Ok(Ok(connection)) = timeout(CONNECT_LIMIT, connect(config, address, &crypto)).await
+        {
             reading.connected = true;
             reading.handshake_ms = Some(ms(started.elapsed()));
-            let session = MuxSession::over(link, Side::Client, SessionConfig::new(&config.mux()));
+            let session = &connection.session;
             let mut timings = Vec::new();
             for index in 0..samples {
                 if index > 0 {
@@ -171,7 +218,11 @@ pub async fn check(config: &Config, samples: u8) -> Result<PathReport> {
         paths.push(reading);
     }
     let recommended = recommend(&paths);
-    Ok(PathReport { paths, recommended })
+    Ok(PathReport {
+        transport: config.tunnel.transport.name(),
+        paths,
+        recommended,
+    })
 }
 
 #[cfg(test)]
