@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.2.0 - 2026-12-06
+
+- **Opt-in fast recovery for TCPMux.** Give the primary a short head start before trying a backup after silent path loss. Existing tunnels keep their previous behavior unless enabled.
+- **See the active route in the panel.** Compare the configured primary with the route reported by the connected dialing side. Expand the on-page guides in Persian or English for help with the panel, route recovery, health, and updates.
+- **Dependency updates.** Update the versions flagged by the release-blocking RustSec audit findings.
+
+- **Correct log attribution.** Switching tunnels no longer leaves the previous tunnel’s log visible. Slow refreshes do not overlap, and a failed refresh is shown separately from the last successful read.
+
 ## 3.1.5 - 2026-11-10
 
 - **Scheduled auto-restart for a tunnel.** A tunnel can restart itself every N hours (set in the new-tunnel wizard and the tunnel edit page, under More options). The core exits on the schedule and systemd starts a fresh process in ~2s, clearing stale state; both ends reconnect. Off by default; minimum 5 minutes (`tunnel.restart_after_secs`).

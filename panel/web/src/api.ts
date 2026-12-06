@@ -103,6 +103,8 @@ export interface TunnelStatus {
     connected_secs?: number | null;
     connected: boolean;
     transport?: string | null;
+    /** The address most recently selected by the core when fallbacks are configured. */
+    remote?: string | null;
     sessions: number | null;
     rtt_ms: number | null;
     last_error: { secs_ago: number; text: string } | null;
@@ -612,7 +614,7 @@ export function setCsrf(value: string | undefined) {
   csrf = value ?? "";
 }
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function call<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const headers: Record<string, string> = {};
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (method !== "GET" && csrf) headers["X-SorTUN-CSRF"] = csrf;
@@ -620,6 +622,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     method,
     headers,
     credentials: "same-origin",
+    signal,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   let data: Record<string, unknown> = {};
@@ -683,7 +686,8 @@ export const api = {
   ports: (server: string) => call<{ ports: PortOwner[] }>("GET", `ports?server=${encodeURIComponent(server)}`),
   history: (key: string, range: string) => call<{ points: [number, number][] }>("GET", `history?key=${encodeURIComponent(key)}&range=${range}`),
   events: (limit = 100) => call<{ events: EventRow[] }>("GET", `events?limit=${limit}`),
-  logs: (name: string, lines = 200) => call<{ lines: LogLine[] }>("GET", `logs?name=${encodeURIComponent(name)}&lines=${lines}`),
+  logs: (name: string, lines = 200, signal?: AbortSignal) =>
+    call<{ lines: LogLine[] }>("GET", `logs?name=${encodeURIComponent(name)}&lines=${lines}`, undefined, signal),
   benchStart: (entry: string, exit: string, profile: string, port: number, sni?: string) =>
     call<{ id: string }>("POST", "bench", { entry, exit, profile, port, ...(sni ? { sni } : {}) }),
   benchState: (id: string) => call<Bench>("GET", `bench?id=${encodeURIComponent(id)}`),

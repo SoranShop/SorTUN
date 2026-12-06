@@ -1,3 +1,4 @@
+import { SectionGuide } from "./SectionGuide";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api, kindLabel } from "./api";
 import type { GreJoin, LinkKind, LinkTransport, PanelAddresses, ServerInfo, SessionRow } from "./api";
@@ -193,6 +194,8 @@ export function MapPage({
           </ul>
         </section>
       )}
+
+      <SectionGuide section="map" />
 
       <div className="stats">
         <div className="card stat-card hero">
@@ -890,6 +893,7 @@ export function ServersPage({ servers, loaded, agentsOn, onChanged }: { servers:
   };
   return (
     <div className="page is-on">
+      <SectionGuide section="servers" />
       <div className="page-band">
         <div className="summary">
           <div>
@@ -1455,6 +1459,7 @@ export function SettingsPage({ hasPassword, onPasswordSet, updates }: { hasPassw
         ))}
       </nav>
       <div className="settings-body">
+        <SectionGuide section="settings" />
         <Card title={t("set.sec")} id="set-sec" className="set-section">
           {row(
             t("set.pw"),

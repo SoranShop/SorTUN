@@ -1,3 +1,4 @@
+import { SectionGuide } from "./SectionGuide";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, api } from "./api";
 import type { UpdateStatus } from "./api";
@@ -268,6 +269,7 @@ export function UpdatesSection({ status, reload }: { status: UpdateStatus | null
             : t("upd.notChecked");
   return (
     <Card title={t("set.updates")}>
+      <SectionGuide section="updates" />
       {row(
         t("upd.installed", { v: status.current }),
         state,

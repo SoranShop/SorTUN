@@ -79,7 +79,9 @@ step failed and why. You cannot end with half a tunnel.
   30 days), and the ports it forwards with their traffic. **Health** says whether a new connection
   gets through right now (checked every 15 seconds, the way a user connects) and how many of the
   tunnel's streams are in use; a tunnel that is connected but lets no one through says why, with
-  the fix.
+  the fix. For tunnels whose dialing side reports a fallback-capable route, **Route recovery**
+  shows the configured primary and the reported active route. A route that isn't selected is
+  not necessarily unhealthy. The diagram does not change routes or show benchmark timings.
 - **Logs:** pick a tunnel and read both sides interleaved by time. Filter by level or text.
 - **Events:** a server going offline, a tunnel losing its connection, and coming back.
 
