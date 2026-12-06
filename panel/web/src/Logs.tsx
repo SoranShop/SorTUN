@@ -30,41 +30,42 @@ function parse(l: LogLine): Parsed {
 export function LogsPage({ servers }: { servers: ServerInfo[] }) {
   const { t } = useApp();
   const tunnels = pairTunnels(servers);
-  const [name, setName] = useState("");
+  const [selected, setSelected] = useState("");
+  const name = tunnels.some((x) => x.name === selected) ? selected : (tunnels[0]?.name ?? "");
   const [tab, setTab] = useState<"logs" | "events">("logs");
   const [level, setLevel] = useState("ALL");
   const [query, setQuery] = useState("");
   const [follow, setFollow] = useState(true);
-  const [lines, setLines] = useState<Parsed[]>([]);
+  const [snapshot, setSnapshot] = useState<{ name: string; lines: Parsed[]; failed: boolean }>();
   const [events, setEvents] = useState<EventRow[]>([]);
-  const [error, setError] = useState("");
   const view = useRef<HTMLDivElement>(null);
   const ago = useAgo();
   const names = new Map(servers.map((s) => [s.id, s.name]));
 
   useEffect(() => {
-    if (!name && tunnels[0]) setName(tunnels[0].name);
-  }, [tunnels.length]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
     if (tab !== "logs" || !name) return;
-    let alive = true;
-    const load = () =>
-      api
-        .logs(name, 300)
-        .then((r) => {
-          if (!alive) return;
-          setError("");
-          setLines(r.lines.map(parse));
-        })
-        .catch(() => alive && setError(t("logs.none")));
-    void load();
-    const id = follow ? setInterval(load, 2500) : 0;
-    return () => {
-      alive = false;
-      clearInterval(id);
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const load = async () => {
+      try {
+        const { lines } = await api.logs(name, 300, signal);
+        if (!signal.aborted) setSnapshot({ name, lines: lines.map(parse), failed: false });
+      } catch {
+        if (!signal.aborted) {
+          setSnapshot((prev) => ({ name, lines: prev?.name === name ? prev.lines : [], failed: true }));
+        }
+      } finally {
+        // Wait for this read before scheduling another one, even on a slow server.
+        if (follow && !signal.aborted) timer = setTimeout(load, 2500);
+      }
     };
-  }, [name, tab, follow]); // eslint-disable-line react-hooks/exhaustive-deps
+    void load();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [name, tab, follow]);
 
   useEffect(() => {
     if (tab !== "events") return;
@@ -82,10 +83,11 @@ export function LogsPage({ servers }: { servers: ServerInfo[] }) {
     };
   }, [tab]);
 
-  const shown = useMemo(
-    () => lines.filter((l) => (level === "ALL" || l.level === level) && (!query || l.text.toLowerCase().includes(query.toLowerCase()))),
-    [lines, level, query],
-  );
+  const current = snapshot?.name === name ? snapshot : undefined;
+  const shown = useMemo(() => {
+    const term = query.toLowerCase();
+    return (current?.lines ?? []).filter((l) => (level === "ALL" || l.level === level) && (!term || l.text.toLowerCase().includes(term)));
+  }, [current, level, query]);
 
   useEffect(() => {
     if (follow && view.current) view.current.scrollTop = view.current.scrollHeight;
@@ -106,7 +108,7 @@ export function LogsPage({ servers }: { servers: ServerInfo[] }) {
         />
         {tab === "logs" && (
           <>
-            <select className="select" aria-label={t("t.name")} value={name} onChange={(e) => setName(e.target.value)}>
+            <select className="select" aria-label={t("t.name")} value={name} onChange={(e) => setSelected(e.target.value)}>
               {tunnels.map((x) => (
                 <option key={x.name} value={x.name}>
                   {x.label ? `${x.label} (${x.name})` : x.name}
@@ -134,20 +136,26 @@ export function LogsPage({ servers }: { servers: ServerInfo[] }) {
       </div>
       {tab === "logs" && (
         <div className="card flush log-card">
-        <div className="log-view" ref={view} tabIndex={0} aria-label={t("logs.tab")}>
-          {tunnels.length === 0 && <div className="log-empty">{t("tun.empty")}</div>}
-          {tunnels.length > 0 && shown.length === 0 && <div className="log-empty">{error || t("logs.empty")}</div>}
-          {shown.map((l, i) => (
-            <div className={`log-line ${l.level}`} key={`${i}-${l.time}`}>
-              <time>{l.time}</time>
-              <span className={`lv ${l.level}`}>{l.level}</span>
-              <span className="who">
-                {names.get(l.server) ?? l.server} · {t(`tun.side.${l.role}`)}
-              </span>
-              <span>{l.text}</span>
-            </div>
-          ))}
-        </div>
+          {current?.failed && (
+            <div className="log-empty" role="status">{t(current.lines.length ? "logs.stale" : "logs.none")}</div>
+          )}
+          <div className="log-view" ref={view} tabIndex={0} aria-label={t("logs.tab")}>
+            {!name && <div className="log-empty">{t("tun.empty")}</div>}
+            {name && !current && <div className="log-empty" role="status">{t("logs.loading")}</div>}
+            {current && shown.length === 0 && (!current.failed || current.lines.length > 0) && (
+              <div className="log-empty">{t(current.lines.length ? "logs.noMatch" : "logs.empty")}</div>
+            )}
+            {shown.map((l, i) => (
+              <div className={`log-line ${l.level}`} key={`${i}-${l.time}`}>
+                <time>{l.time}</time>
+                <span className={`lv ${l.level}`}>{l.level}</span>
+                <span className="who">
+                  {names.get(l.server) ?? l.server} · {t(`tun.side.${l.role}`)}
+                </span>
+                <span>{l.text}</span>
+              </div>
+            ))}
+          </div>
         </div>
       )}
       {tab === "events" && (
