@@ -430,6 +430,8 @@ pub struct MuxConfig {
     /// Seconds between pings; a peer silent for twice as long is dead. Default:
     /// `tuning.keepalive_secs`.
     pub ping_interval_secs: Option<u64>,
+    /// TCPMux only: use a shorter default keepalive and give the backup a head start on reconnect.
+    pub fast_failover: Option<bool>,
     /// Bytes of UDP datagrams a session queues for sending before dropping. Default: the
     /// profile's.
     pub datagram_buffer: Option<usize>,
@@ -942,8 +944,14 @@ impl Config {
 
     pub fn mux(&self) -> MuxSettings {
         let tuning = Tuning::for_profile(self.profile).apply(&self.tuning);
-        MuxSettings::for_profile(self.profile, self.tunnel.transport, &tuning)
-            .apply(&self.tunnel.mux)
+        let mut mux = MuxSettings::for_profile(self.profile, self.tunnel.transport, &tuning)
+            .apply(&self.tunnel.mux);
+        if self.tunnel.mux.fast_failover == Some(true)
+            && self.tunnel.mux.ping_interval_secs.is_none()
+        {
+            mux.ping_interval = mux.ping_interval.min(Duration::from_secs(5));
+        }
+        mux
     }
 
     /// Settings that are valid but weaken the tunnel; shown by `sortun check` and at startup.
@@ -1284,6 +1292,11 @@ impl Config {
     }
 
     fn validate_mux(&self) -> Result<()> {
+        if self.tunnel.mux.fast_failover == Some(true)
+            && self.tunnel.transport != TransportKind::Tcpmux
+        {
+            bail!("tunnel.mux.fast_failover requires transport = \"tcpmux\"");
+        }
         if self.tunnel.transport == TransportKind::Auto && self.tunnel.mux.enabled == Some(false) {
             bail!("transport = \"auto\" always uses mux; tunnel.mux cannot be disabled");
         }
@@ -1666,6 +1679,29 @@ mod tests {
         assert_eq!(c.tunnel.encryption, Encryption::Auto);
         assert!(!c.mux().enabled);
         assert!(c.warnings().is_empty());
+    }
+
+    #[test]
+    fn fast_failover_is_opt_in_and_respects_an_explicit_ping_interval() {
+        let interval = |opts| {
+            Config::parse(&with_transport("entry", "tcpmux", opts))
+                .unwrap()
+                .mux()
+                .ping_interval
+                .as_secs()
+        };
+        assert_eq!(interval(""), 30);
+        assert_eq!(interval("[tunnel.mux]\nfast_failover = true"), 5);
+        assert_eq!(
+            interval("[tunnel.mux]\nfast_failover = true\nping_interval_secs = 12"),
+            12
+        );
+        assert!(parse_err(&with_transport(
+            "entry",
+            "tcp",
+            "[tunnel.mux]\nfast_failover = true"
+        ))
+        .contains("fast_failover requires"));
     }
 
     #[test]

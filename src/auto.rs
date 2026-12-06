@@ -110,6 +110,7 @@ pub fn failover(
             Dial::one(transport, addr, tuning)
         }
     })
+    .map(|failover| failover.with_fast_recovery(config.tunnel.mux.fast_failover == Some(true)))
 }
 
 /// The dialing side of a tunnel: one transport, or all of [`KINDS`] in turn.

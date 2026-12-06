@@ -387,6 +387,7 @@ export interface MuxSpec {
   stream_window?: number;
   max_lifetime_secs?: number;
   ping_interval_secs?: number;
+  fast_failover?: boolean;
   coalesce?: boolean;
 }
 
