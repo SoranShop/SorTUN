@@ -460,6 +460,12 @@ sync_manager() {
     fi
 }
 
+# A signed file can still be incompatible with this machine's CPU. Check in
+# staging before replacing either installed program; never produce a core dump.
+program_runs() {
+    (ulimit -c 0; timeout 10s "$1" --version </dev/null >/dev/null 2>&1) 2>/dev/null
+}
+
 cmd_install() {
     need_root
     need_systemd
@@ -474,10 +480,11 @@ cmd_install() {
     done
     if [[ -n "$panel_binary" ]]; then
         [[ -x "$panel_binary" ]] || die "No executable at $panel_binary."
-        install -m 0755 "$panel_binary" "$PANEL_BIN"
+        program_runs "$panel_binary" || die "The panel program cannot run on this server."
     fi
     if [[ -n "$binary" ]]; then
         [[ -x "$binary" ]] || die "No executable at $binary."
+        program_runs "$binary" || die "The core program cannot run on this server."
         install -m 0755 "$binary" "$BIN"
     else
         local a tmp
@@ -496,12 +503,20 @@ cmd_install() {
             die "Checksum mismatch: the download is damaged."
         verify_signature "$tmp" "$name" "$version"
         tar -xzf "$tmp/$name.tar.gz" -C "$tmp"
+        if ! program_runs "$tmp/$name/sortun" ||
+            { [[ -f "$tmp/$name/sortun-panel" ]] && ! program_runs "$tmp/$name/sortun-panel"; }; then
+            rm -rf "$tmp"
+            die "SorTUN $version does not run on this server; installed programs were not changed."
+        fi
         install -m 0755 "$tmp/$name/sortun" "$BIN"
         # Releases from 0.8 carry the web panel and its agent in the same archive.
         if [[ -f "$tmp/$name/sortun-panel" ]]; then
             install -m 0755 "$tmp/$name/sortun-panel" "$PANEL_BIN"
         fi
         rm -rf "$tmp"
+    fi
+    if [[ -n "$panel_binary" ]]; then
+        install -m 0755 "$panel_binary" "$PANEL_BIN"
     fi
     mkdir -p "$CONF_DIR"
     chmod 700 "$CONF_DIR"
@@ -1809,7 +1824,7 @@ has_agent() {
 agent_join() {
     need_root
     need_systemd
-    local code=${1:-} version=() yes=0
+    local code=${1:-} version=() yes=0 replacing=0
     shift || true
     while [[ $# -gt 0 ]]; do
         case $1 in
@@ -1828,19 +1843,22 @@ agent_join() {
             confirm "Replace the old agent with the new one?" y ||
                 die "Nothing changed. Run it again with --yes to replace the old agent without asking."
         fi
-        systemctl disable --now sortun-agent 2>/dev/null || true
-        rm -f "$AGENT_CONF" "$PANEL_DIR/link-transport"
-        ok "The old agent is removed."
+        replacing=1
     fi
-    if [[ ! -x "$PANEL_BIN" ]]; then
+    if ((${#version[@]})) || ! program_runs "$PANEL_BIN" || ! program_runs "$BIN"; then
         cmd_install "${version[@]}"
-    elif ((${#version[@]} == 0)) && update_available; then
+    elif update_available; then
         # An agent program from an older release may not understand what the panel sends.
         warn "SorTUN $LATEST is out, and this server has an older one ($BEHIND): updating it first."
         cmd_install
     fi
     [[ -x "$PANEL_BIN" ]] ||
         die "This SorTUN release has no agent. Install 0.8 or later: sortun-manager update, then --agent CODE"
+    if ((replacing)); then
+        systemctl disable --now sortun-agent 2>/dev/null || true
+        rm -f "$AGENT_CONF" "$PANEL_DIR/link-transport"
+        ok "The old agent is removed."
+    fi
     mkdir -p "$PANEL_DIR"
     chmod 700 "$PANEL_DIR"
     "$PANEL_BIN" agent --join "$code" --no-run -c "$AGENT_CONF"
