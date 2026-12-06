@@ -63,6 +63,8 @@ async fn two_servers_are_benchmarked_scored_and_the_result_kept() {
     let remote = remote.expect("the agent joined");
     // Over IPv6 too, where this machine has it.
     let v6 = std::net::TcpListener::bind("[::1]:0").is_ok();
+    let installed = std::env::var("SORTUN_TEST_ENGINES").unwrap_or_default();
+    let engines = ["gost-v2", "gost-v3", "haproxy"];
     let ask = |profile: &str| Ask {
         entry: LOCAL.into(),
         exit: remote.clone(),
@@ -70,6 +72,7 @@ async fn two_servers_are_benchmarked_scored_and_the_result_kept() {
         port: 0,
         modes: Vec::new(),
         sni: Some("front.example".into()),
+        external_engines: !installed.is_empty(),
         hosts: HashMap::from([
             (LOCAL.to_owned(), "127.0.0.1".to_owned()),
             (remote.clone(), "127.0.0.1".to_owned()),
@@ -116,6 +119,15 @@ async fn two_servers_are_benchmarked_scored_and_the_result_kept() {
     for c in &ok {
         assert!(c.latency.as_ref().unwrap().received > 0, "{c:#?}");
     }
+    for engine in installed.split(',').filter(|e| !e.is_empty()) {
+        assert!(engines.contains(&engine));
+        assert!(
+            ok.iter().any(|c| c.transport == engine
+                && c.download_mbps.is_some_and(|x| x > 0.0)
+                && c.upload_mbps.is_some_and(|x| x > 0.0)),
+            "{engine}: {done:#?}"
+        );
+    }
     // wss once more with the server name asked for.
     assert!(
         ok.iter()
@@ -138,14 +150,20 @@ async fn two_servers_are_benchmarked_scored_and_the_result_kept() {
     }
     // The best few were measured for speed (and the best over IPv4 and over IPv6, when
     // they are not among them), and only they are ranked; the best is one of them.
-    let measured: Vec<_> = ok.iter().filter(|c| c.download_mbps.is_some()).collect();
+    let core_ok = ok
+        .iter()
+        .filter(|c| !engines.contains(&c.transport.as_str()));
+    let measured: Vec<_> = core_ok
+        .clone()
+        .filter(|c| c.download_mbps.is_some())
+        .collect();
     assert!((1..=4).contains(&measured.len()), "{measured:#?}");
     if v6 {
         for path in ["public", "ipv6"] {
             assert!(measured.iter().any(|c| c.path == path), "{measured:#?}");
         }
     }
-    for c in &ok {
+    for c in core_ok {
         assert_eq!(c.score.is_some(), c.download_mbps.is_some(), "{c:#?}");
         assert!(c.score.unwrap_or(0) <= 100);
     }

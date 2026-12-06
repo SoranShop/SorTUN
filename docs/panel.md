@@ -302,6 +302,21 @@ of servers is kept. A benchmark is a snapshot: some filters start only after min
 hours. Both servers need this release (`POST /api/bench`, `GET /api/bench?id=`,
 `POST /api/bench/stop`, `GET /api/bench/last?entry=&exit=`).
 
+**GRE and external engines.** For a configured GRE link, the benchmark binds to its private
+link address, shows its results separately, and measures the speed of the best working GRE
+candidate. If the two servers have no GRE link, add one under **Private networks** first.
+GRE itself is not encryption; these tests carry authenticated, encrypted SorTUN data.
+
+Select **Also test GOST v2, GOST v3, and HAProxy** to add three independent TCP forwarding
+measurements. Install the upstream executables separately and make `gost-v2`, `gost-v3`, and
+`haproxy` available in the listening agent's service PATH (on both servers for both directions).
+When an executable is unavailable, the panel reports it rather than falling back to plain TCP.
+The test moves real authenticated SorTUN traffic through the selected process, measuring RTT
+and, in the best working direction per engine, throughput in both directions. The engine is
+started temporarily with a fixed loopback destination and stopped when the test ends.
+These are forwarding-engine measurements, not native GOST-protocol or HAProxy load-balancing
+benchmarks. They never alter or replace a SorTUN tunnel configuration.
+
 ## What you see
 
 - **Map:** each server is a node; each tunnel whose entry and exit servers are both connected

@@ -688,8 +688,8 @@ export const api = {
   events: (limit = 100) => call<{ events: EventRow[] }>("GET", `events?limit=${limit}`),
   logs: (name: string, lines = 200, signal?: AbortSignal) =>
     call<{ lines: LogLine[] }>("GET", `logs?name=${encodeURIComponent(name)}&lines=${lines}`, undefined, signal),
-  benchStart: (entry: string, exit: string, profile: string, port: number, sni?: string) =>
-    call<{ id: string }>("POST", "bench", { entry, exit, profile, port, ...(sni ? { sni } : {}) }),
+  benchStart: (entry: string, exit: string, profile: string, port: number, sni?: string, external_engines = false) =>
+    call<{ id: string }>("POST", "bench", { entry, exit, profile, port, external_engines, ...(sni ? { sni } : {}) }),
   benchState: (id: string) => call<Bench>("GET", `bench?id=${encodeURIComponent(id)}`),
   benchStop: (id: string) => call<object>("POST", "bench/stop", { id }),
   benchLast: (entry: string, exit: string) => call<{ bench: Bench | null }>("GET", `bench/last?entry=${encodeURIComponent(entry)}&exit=${encodeURIComponent(exit)}`),
