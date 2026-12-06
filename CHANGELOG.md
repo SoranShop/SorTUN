@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.2.2 - 2026-12-06
+
+- Build the signed x86_64 package for baseline x86-64, including CPUs without AVX2 or BMI2. The release runs the packaged web panel, tunnel core and agent under a baseline CPU before publishing.
+- The installer selects the signed package automatically and checks that its binaries can start before replacing them. An agent's old settings are not cleared just to find out a newer package is incompatible.
+
 ## 3.2.1 - 2026-12-06
 
 - **GRE in the web benchmark.** Configured GRE links have their own results, and the best responsive GRE candidate is measured for throughput. Both servers must already share a GRE link.
