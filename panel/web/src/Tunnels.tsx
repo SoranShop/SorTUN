@@ -1,3 +1,4 @@
+import { SectionGuide } from "./SectionGuide";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { ApiError, api, isPrivatePath } from "./api";
@@ -6,6 +7,7 @@ import { pairTunnels, rateParts } from "./derive";
 import type { Tunnel, TunnelState } from "./derive";
 import { useApp } from "./store";
 import { Chart } from "./Chart";
+import { RouteRecovery } from "./RouteRecovery";
 import { Card, Dialog, Empty, Icon, Menu, Seg, Sep, Skeleton, Stat, Tabs, useAgo, useSpan } from "./ui";
 import { ArrangeList, arranged } from "./Arrange";
 import type { ArrangeItem } from "./Arrange";
@@ -209,6 +211,8 @@ function SideFacts({ side, label }: { side: Tunnel["entry"]; label: string }) {
   const { t, num } = useApp();
   if (!side) return null;
   const s = side.tunnel.status;
+  const activeRemote = side.tunnel.remote && side.server.online && side.tunnel.active !== false && s?.peer.connected ? s.peer.remote : null;
+  const onFallback = activeRemote && activeRemote !== side.tunnel.remote;
   return (
     <div className="review-card">
       <h4>
@@ -251,6 +255,12 @@ function SideFacts({ side, label }: { side: Tunnel["entry"]; label: string }) {
             <dd className="mono" dir="ltr">
               {side.tunnel.remote}
             </dd>
+          </>
+        )}
+        {activeRemote && (
+          <>
+            <dt>{t(onFallback ? "td.activeFallback" : "td.activePrimary")}</dt>
+            <dd className="mono" dir="ltr">{activeRemote}</dd>
           </>
         )}
         {s?.peer.sessions != null && (
@@ -574,9 +584,12 @@ function TunnelPage({
           </div>
         </div>
   
+        <RouteRecovery dialer={dialerSide} />
+
         {tunnel.state === "up" && (
           <Card title={t("td.health.card")} sub={t("td.health.sub")}>
             <HealthBlock tunnel={tunnel} />
+            <SectionGuide section="health" />
           </Card>
         )}
   
@@ -879,6 +892,7 @@ export function TunnelsPage({
 
   return (
     <div className="page is-on">
+      <SectionGuide section="tunnels" />
       <div className="page-band">
         {order ? (
           <>

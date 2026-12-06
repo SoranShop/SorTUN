@@ -11,10 +11,11 @@ export interface MuxForm {
   stream_window: string;
   max_lifetime_secs: string;
   ping_interval_secs: string;
+  fast_failover: boolean;
   coalesce: "default" | "on" | "off";
 }
 
-export const emptyMux = (): MuxForm => ({ connections: "", max_streams: "", stream_window: "", max_lifetime_secs: "", ping_interval_secs: "", coalesce: "default" });
+export const emptyMux = (): MuxForm => ({ connections: "", max_streams: "", stream_window: "", max_lifetime_secs: "", ping_interval_secs: "", fast_failover: false, coalesce: "default" });
 
 export function muxFromSpec(m?: MuxSpec | null): MuxForm {
   if (!m) return emptyMux();
@@ -25,11 +26,12 @@ export function muxFromSpec(m?: MuxSpec | null): MuxForm {
     stream_window: m.stream_window == null ? "" : String(Math.round(m.stream_window / 1024)),
     max_lifetime_secs: s(m.max_lifetime_secs),
     ping_interval_secs: s(m.ping_interval_secs),
+    fast_failover: m.fast_failover === true,
     coalesce: m.coalesce == null ? "default" : m.coalesce ? "on" : "off",
   };
 }
 
-const RANGES: Record<Exclude<keyof MuxForm, "coalesce">, [number, number]> = {
+const RANGES: Record<Exclude<keyof MuxForm, "coalesce" | "fast_failover">, [number, number]> = {
   connections: [1, 64],
   max_streams: [1, 16384],
   stream_window: [16, 16384],
@@ -47,6 +49,7 @@ export function muxToSpec(f: MuxForm): { spec?: MuxSpec; bad?: keyof MuxForm } {
     if (!/^\d{1,9}$/.test(text) || +text < lo || +text > hi) return { bad: key };
     spec[key] = key === "stream_window" ? +text * 1024 : +text;
   }
+  if (f.fast_failover) spec.fast_failover = true;
   if (f.coalesce !== "default") spec.coalesce = f.coalesce === "on";
   return { spec: Object.keys(spec).length ? spec : undefined };
 }
@@ -54,6 +57,7 @@ export function muxToSpec(f: MuxForm): { spec?: MuxSpec; bad?: keyof MuxForm } {
 /** The mux settings to send: the fields, and `enabled: false` where the switch is off (for a transport that multiplexes by itself, only what is filled in). */
 export function muxSpecOf(f: MuxForm, transport: string, on: boolean): MuxSpec | undefined {
   const spec: MuxSpec = on || !MUX_OPTIONAL.includes(transport) ? { ...muxToSpec(f).spec } : {};
+  if (transport !== "tcp" || !on) delete spec.fast_failover;
   if (!on && MUX_OPTIONAL.includes(transport) && transport !== "tcp") spec.enabled = false;
   return Object.keys(spec).length ? spec : undefined;
 }
@@ -94,7 +98,7 @@ export function MuxFields({ value, onChange, profile, transport }: { value: MuxF
   const { t } = useApp();
   const d = defaults(profile, transport);
   const bad = muxToSpec(value).bad;
-  const num = (key: Exclude<keyof MuxForm, "coalesce">, placeholder: string | number) => {
+  const num = (key: Exclude<keyof MuxForm, "coalesce" | "fast_failover">, placeholder: string | number) => {
     const [lo, hi] = RANGES[key];
     return (
       <div className="field">
@@ -120,7 +124,7 @@ export function MuxFields({ value, onChange, profile, transport }: { value: MuxF
         {num("connections", d.connections)}
         {num("max_streams", d.max_streams)}
         {num("stream_window", d.stream_window)}
-        {num("ping_interval_secs", d.ping_interval_secs)}
+        {num("ping_interval_secs", transport === "tcp" && value.fast_failover ? Math.min(5, d.ping_interval_secs) : d.ping_interval_secs)}
         {num("max_lifetime_secs", t("mux.never"))}
         <div className="field">
           <label htmlFor="mux-coalesce">{t("mux.coalesce")}</label>
@@ -132,6 +136,16 @@ export function MuxFields({ value, onChange, profile, transport }: { value: MuxF
           <span className="help">{t("mux.coalesce.d")}</span>
         </div>
       </div>
+      {transport === "tcp" && (
+        <div className="field">
+          <label htmlFor="mux-fast-failover">
+            <input id="mux-fast-failover" type="checkbox" checked={value.fast_failover}
+              onChange={(e) => onChange({ ...value, fast_failover: e.target.checked })} />
+            {" "}{t("mux.fast_failover")}
+          </label>
+          <span className="help">{t("mux.fast_failover.d")}</span>
+        </div>
+      )}
       <button className="btn btn-quiet btn-sm" type="button" onClick={() => onChange(emptyMux())}>
         {t("mux.reset")}
       </button>

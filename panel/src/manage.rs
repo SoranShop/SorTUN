@@ -111,6 +111,9 @@ pub fn render(spec: &Spec, token: &str, cert_files: Option<(&Path, &Path)>) -> R
         if let Some(v) = mux.ping_interval_secs {
             t.insert("ping_interval_secs".into(), int(v));
         }
+        if let Some(v) = mux.fast_failover {
+            t.insert("fast_failover".into(), Value::Boolean(v));
+        }
         if let Some(v) = mux.coalesce {
             t.insert("coalesce".into(), Value::Boolean(v));
         }
@@ -444,6 +447,7 @@ pub fn get(dir: &Path, name: &str) -> Result<Spec> {
                 .and_then(|v| u32::try_from(v).ok()),
             max_lifetime_secs: c.tunnel.mux.max_lifetime_secs,
             ping_interval_secs: c.tunnel.mux.ping_interval_secs,
+            fast_failover: c.tunnel.mux.fast_failover,
             coalesce: c.tunnel.mux.coalesce,
         })
         .filter(|m| !m.is_empty()),
@@ -1239,6 +1243,7 @@ mod tests {
             connections: Some(6),
             stream_window: Some(512 * 1024),
             ping_interval_secs: Some(5),
+            fast_failover: Some(true),
             coalesce: Some(false),
             ..Default::default()
         });

@@ -114,7 +114,10 @@ impl PairRequest {
             restart_after_secs: self.restart_every_secs.filter(|s| *s > 0),
             ws_path: self.ws_path.clone(),
             ws_host: self.ws_host.clone(),
-            mux: self.mux.clone().filter(|m| !m.is_empty()),
+            mux: self.mux.clone().and_then(|mut mux| {
+                mux.fast_failover = mux.fast_failover.filter(|enabled| *enabled);
+                (!mux.is_empty()).then_some(mux)
+            }),
             encryption: self.chosen_encryption().map(str::to_owned),
             quic_obfs: self.sealed(),
             max_conns_per_ip: (role == "entry").then(|| self.per_ip_limit()).flatten(),
@@ -231,11 +234,16 @@ impl PairRequest {
         self.encryption.as_deref().filter(|e| *e != "auto")
     }
 
+    fn uses_fast_failover(&self) -> bool {
+        self.mux.as_ref().and_then(|mux| mux.fast_failover) == Some(true)
+    }
+
     /// An error (`old_agent:SERVER:VERSION`, or `old_agent_enc:...` for a cipher,
     /// `old_agent_obfs:...` for sealed QUIC, `old_agent_limits:...` for 2.4's limits and
     /// `old_agent_proxy:...` for PROXY headers) naming the first server that is too old.
     fn require_new_enough(&self, hub: &Hub) -> Result<()> {
         let anything_new = self.needs_new_servers()
+            || self.uses_fast_failover()
             || self.chosen_encryption().is_some()
             || self.sealed()
             || self.needs_2_4().0
@@ -255,6 +263,9 @@ impl PairRequest {
 
     /// [`Self::require_new_enough`] for one of the two servers.
     fn require_version(&self, id: &str, version: &str) -> Result<()> {
+        if self.uses_fast_failover() && !version_at_least(version, (3, 2, 0)) {
+            bail!("old_agent_fast_failover:{id}:{version}");
+        }
         // A cipher setting came after 1.5.2; auto and mux settings with 1.5.0.
         if self.chosen_encryption().is_some() && !version_at_least(version, (1, 5, 3)) {
             bail!("old_agent_enc:{id}:{version}");
@@ -1848,6 +1859,27 @@ mod tests {
         assert!(req("tcpmux", Some(tuned)).needs_new_servers());
         assert!(!req("tcpmux", Some(Default::default())).needs_new_servers());
         assert!(!req("kcp", None).needs_new_servers());
+        let fast = crate::wire::MuxSpec {
+            fast_failover: Some(true),
+            ..Default::default()
+        };
+        let request = req("tcpmux", Some(fast));
+        for server in ["a", "b"] {
+            assert_eq!(
+                request
+                    .require_version(server, "3.1.5")
+                    .unwrap_err()
+                    .to_string(),
+                format!("old_agent_fast_failover:{server}:3.1.5")
+            );
+            assert!(request.require_version(server, "3.2.0-dev").is_ok());
+        }
+        let off = crate::wire::MuxSpec {
+            fast_failover: Some(false),
+            ..Default::default()
+        };
+        let (entry, exit) = req("tcpmux", Some(off)).specs(None, None);
+        assert!(entry.mux.is_none() && exit.mux.is_none());
     }
 
     /// The `BadCertificate` of a wss tunnel with a Let's Encrypt certificate: the dialing

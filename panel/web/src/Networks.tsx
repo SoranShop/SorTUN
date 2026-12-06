@@ -1,3 +1,4 @@
+import { SectionGuide } from "./SectionGuide";
 import { Fragment, useEffect, useState } from "react";
 import { ApiError, api, kindLabel } from "./api";
 import type { Link, LinkKind, Network, ServerInfo } from "./api";
@@ -602,6 +603,7 @@ export function NetworksPage({ servers, onChanged, onOpenTunnel }: { servers: Se
 
   return (
     <div className="page is-on">
+      <SectionGuide section="networks" />
       <div className="page-band">
         <div className="summary">
           <div>

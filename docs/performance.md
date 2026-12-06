@@ -98,3 +98,41 @@ scripts/rss.sh tcpmux 100                                                  # mem
 
 `SORTUN_BENCH_ONLY=kcp` limits `lossy_link` and `game_traffic` to rows whose name
 contains `kcp`. `SORTUN_BENCH_LOSS=1` runs one loss rate.
+
+## Fast failover for TCPMux (opt-in)
+
+In the web wizard or editor, select **TCP**, leave **Mux** on, and enable
+**More options → Multiplexing settings → Fast failover**. Define at least one
+fallback address to benefit from the faster backup attempt. Both managed servers
+must support this setting (3.2 or later); editing through an older agent is
+rejected rather than writing an incompatible config.
+
+For a supported CLI build, the equivalent is `fast_failover = true` in
+`[tunnel.mux]` on a `tcpmux` tunnel. Unless an explicit
+`ping_interval_secs` overrides it, the mux heartbeat uses at most five seconds.
+When connecting from the primary state, the first usable backup can be tried
+after a one-second head start for the primary, or immediately if the primary
+rejects the attempt. Only the winning authenticated attempt is selected.
+This does not move an already-open TCP connection off a failed path. A
+shorter heartbeat means more probes and can be less forgiving on unstable links;
+leave it off until tested on a representative link. Normal failback and the
+default behavior of existing tunnels are unchanged.
+
+To compare recovery times, measure payload delivery on a disposable two-route
+test setup while pausing delivery on the primary link without closing it.
+The panel's regular throughput benchmark does not inject outages.
+
+For a local, repeatable comparison:
+
+```sh
+cargo build --locked --bin sortun
+python3 tests/fast_failover_lab.py --binary target/debug/sortun --trials 3
+python3 tests/fast_failover_lab.py --binary target/debug/sortun --trials 3 --ping 5
+python3 tests/fast_failover_lab.py --binary target/debug/sortun --trials 3 --fast
+```
+
+In three loopback trials per setting, the first new TCP reply took about
+106–107 s on v3.1.5 defaults, 32–34 s with just an entry-side five-second
+ping, and 11–16 s with the new setting. The existing backup stream kept working
+through failback in all three opt-in trials. These results are not WAN
+performance guarantees; packet loss and sustained latency need separate tests.

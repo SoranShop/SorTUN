@@ -1,0 +1,107 @@
+import { expect, test } from "@playwright/test";
+import type { ServerInfo, TunnelInfo, TunnelStatus } from "../src/api";
+import { goTo, signIn } from "./helpers";
+
+const primary = "192.0.2.10:3080";
+const standby = "192.0.2.20:3080";
+const baseTunnel: TunnelInfo = {
+  name: "route-lab", role: "entry", mode: "direct", transport: "tcpmux", profile: "balanced",
+  listen: null, remote: primary, forwards: [], active: true, status: null, error: null, rate_mbps: null,
+};
+const server: ServerInfo = {
+  id: "local", name: "Test server", local: true, online: true, version: "3.1.5",
+  arch: "x86_64", hostname: "localhost", addr: null, seen_secs: null, health: null, tunnels: [],
+};
+const report = (remote: string | null, connected: boolean): TunnelStatus => ({
+  peer: { connected, remote, sessions: connected ? 1 : 0, rtt_ms: null, last_error: null },
+  totals: { bytes_up: 0, bytes_down: 0, tcp_open: 0, udp_flows: 0 },
+});
+
+for (const [lang, onPrimary, onFallback] of [
+  ["en", "Active route (primary)", "Active route (fallback)"],
+  ["fa", "مسیر فعال (اصلی)", "مسیر فعال (پشتیبان)"],
+] as const) {
+  test(`show the connected fallback separately from the configuration (${lang})`, async ({ page }) => {
+    let status = report(primary, true);
+    let online = true;
+    await page.route("**/api/servers", (route) =>
+      route.fulfill({ json: { servers: [{ ...server, online, tunnels: [{ ...baseTunnel, status }] }], agents: false } }),
+    );
+    await signIn(page, { lang });
+    await goTo(page, "tunnels");
+    await page.getByRole("button", { name: "route-lab", exact: true }).click();
+    const card = page.locator(".td-sides .review-card").first();
+    const diagram = page.locator(".route-map-card");
+    const map = diagram.locator(".route-map");
+    const branch = (kind: "primary" | "fallback") => map.locator(`[data-route="${kind}"]`);
+    await expect(map).toHaveAttribute("data-active", "primary");
+    await expect(branch("primary").getByText(primary, { exact: true })).toBeVisible();
+    await expect(card.getByText(onPrimary, { exact: true })).toBeVisible();
+
+    status = report(standby, true);
+    await expect(card.getByText(onFallback, { exact: true })).toBeVisible();
+    await expect(card.getByText(primary, { exact: true })).toBeVisible();
+    await expect(card.getByText(standby, { exact: true })).toBeVisible();
+    await expect(map).toHaveAttribute("data-active", "fallback");
+    await expect(branch("fallback").getByText(standby, { exact: true })).toBeVisible();
+    for (const section of ["route", "health"]) {
+      const guide = page.locator(`[data-guide="${section}"]`);
+      await expect(guide.getByRole("list", { includeHidden: true })).toBeHidden();
+      await guide.locator("summary").press("Enter");
+      await expect(guide.getByRole("list")).toBeVisible();
+      await guide.locator("summary").press("Enter");
+    }
+
+    if (lang === "fa") {
+      const screenshot = process.env.SORTUN_ROUTE_SCREENSHOT;
+      if (screenshot) {
+        await expect(page.locator(".toast")).toHaveCount(0, { timeout: 10_000 });
+        await diagram.screenshot({ path: screenshot, animations: "disabled" });
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(branch("fallback").getByText(standby, { exact: true })).toBeVisible();
+      const bounds = await diagram.boundingBox();
+      expect(bounds).not.toBeNull();
+      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(391);
+    }
+
+    status = report(primary, true);
+    await expect(card.getByText(onPrimary, { exact: true })).toBeVisible();
+    await expect(card.getByText(standby, { exact: true })).toHaveCount(0);
+
+    online = false;
+    await expect(map).toHaveAttribute("data-active", "none");
+    await expect(card.getByText(onPrimary, { exact: true })).toHaveCount(0);
+
+    online = true;
+    status = report(primary, false);
+    await expect(card.getByText(onPrimary, { exact: true })).toHaveCount(0);
+    await expect(card.getByText(onFallback, { exact: true })).toHaveCount(0);
+    await expect(card.getByText(primary, { exact: true })).toBeVisible();
+    await expect(map).toHaveAttribute("data-active", "none");
+
+    status = report(null, true);
+    await expect(diagram).toHaveCount(0);
+  });
+}
+
+test("reverse mode maps the exit server as the dialing side", async ({ page }) => {
+  const entry = { ...baseTunnel, mode: "reverse", remote: null, listen: "127.0.0.1:3080" };
+  const exit = { ...baseTunnel, role: "exit", mode: "reverse", status: report(standby, true) };
+  await page.route("**/api/servers", (route) =>
+    route.fulfill({ json: {
+      servers: [
+        { ...server, name: "Entry listener", tunnels: [entry] },
+        { ...server, id: "agent-a", name: "Exit dialer", local: false, tunnels: [exit] },
+      ],
+      agents: true,
+    } }),
+  );
+  await signIn(page);
+  await goTo(page, "tunnels");
+  await page.getByRole("button", { name: "route-lab", exact: true }).click();
+  const map = page.locator(".route-map");
+  await expect(map).toHaveAttribute("data-active", "fallback");
+  await expect(map.getByText("Exit dialer", { exact: true })).toBeVisible();
+  await expect(map.getByText("Entry listener", { exact: true })).toHaveCount(0);
+});

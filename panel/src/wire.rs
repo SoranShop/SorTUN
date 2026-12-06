@@ -268,6 +268,8 @@ pub struct MuxSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ping_interval_secs: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fast_failover: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub coalesce: Option<bool>,
 }
 
