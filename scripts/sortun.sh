@@ -612,7 +612,8 @@ cmd_update() {
     need_root
     need_sortun
     local before local_install=0 a
-    before=$("$BIN" --version)
+    before=$(bin_version "$BIN" 2>/dev/null || true)
+    before=${before:-unavailable}
     for a in "$@"; do
         [[ "$a" == --binary || "$a" == --panel-binary ]] && local_install=1
     done
