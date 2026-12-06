@@ -1,3 +1,4 @@
+import { SectionGuide } from "./SectionGuide";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 import type { EventRow, LogLine, ServerInfo } from "./api";
@@ -97,6 +98,7 @@ export function LogsPage({ servers }: { servers: ServerInfo[] }) {
 
   return (
     <div className="page is-on">
+      <SectionGuide section="logs" />
       <div className="page-band log-bar">
         <Seg
           value={tab}

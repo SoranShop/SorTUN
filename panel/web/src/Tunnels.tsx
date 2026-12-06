@@ -1,3 +1,4 @@
+import { SectionGuide } from "./SectionGuide";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { ApiError, api, isPrivatePath } from "./api";
@@ -588,6 +589,7 @@ function TunnelPage({
         {tunnel.state === "up" && (
           <Card title={t("td.health.card")} sub={t("td.health.sub")}>
             <HealthBlock tunnel={tunnel} />
+            <SectionGuide section="health" />
           </Card>
         )}
   
@@ -890,6 +892,7 @@ export function TunnelsPage({
 
   return (
     <div className="page is-on">
+      <SectionGuide section="tunnels" />
       <div className="page-band">
         {order ? (
           <>

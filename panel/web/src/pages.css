@@ -1650,3 +1650,23 @@ label.sp-opt { display: inline-flex; align-items: center; gap: var(--sp-2); min-
   .route-map-node { padding-inline: var(--sp-3); }
   .route-map-node:not(.route-map-origin) > svg { display: none; }
 }
+
+.section-guide {
+  border: var(--hairline) solid var(--line);
+  border-radius: 10px;
+  background: var(--stratum-1);
+  color: var(--text-2);
+}
+.section-guide summary {
+  cursor: pointer;
+  min-block-size: 40px;
+  padding: var(--sp-2) var(--sp-4);
+  border-radius: 9px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text);
+}
+.section-guide summary svg { color: var(--accent-strong); margin-inline: var(--sp-2); vertical-align: middle; }
+.section-guide summary:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.section-guide-content { margin: 0; padding: 0 var(--sp-8) var(--sp-3); font-size: var(--fs-sm); }
+.section-guide-content li + li { margin-block-start: var(--sp-1); }

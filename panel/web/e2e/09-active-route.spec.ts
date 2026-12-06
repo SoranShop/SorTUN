@@ -44,6 +44,14 @@ for (const [lang, onPrimary, onFallback] of [
     await expect(card.getByText(standby, { exact: true })).toBeVisible();
     await expect(map).toHaveAttribute("data-active", "fallback");
     await expect(branch("fallback").getByText(standby, { exact: true })).toBeVisible();
+    for (const section of ["route", "health"]) {
+      const guide = page.locator(`[data-guide="${section}"]`);
+      await expect(guide.getByRole("list", { includeHidden: true })).toBeHidden();
+      await guide.locator("summary").press("Enter");
+      await expect(guide.getByRole("list")).toBeVisible();
+      await guide.locator("summary").press("Enter");
+    }
+
     if (lang === "fa") {
       const screenshot = process.env.SORTUN_ROUTE_SCREENSHOT;
       if (screenshot) {
