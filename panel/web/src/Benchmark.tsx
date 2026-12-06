@@ -30,7 +30,12 @@ export const choiceOf = (c: BenchCandidate): BenchChoice => ({
 /** Whether a host is an IPv6 address (with or without brackets). */
 export const isV6 = (host: string) => host.replace(/^\[|\]$/g, "").includes(":");
 
-const LABELS: Record<string, string> = { tcpmux: "TCP", kcp: "KCP", ws: "WS", wss: "WSS", quic: "QUIC" };
+const LABELS: Record<string, string> = {
+  tcpmux: "TCP", kcp: "KCP", ws: "WS", wss: "WSS", quic: "QUIC",
+  "gost-v2": "GOST v2", "gost-v3": "GOST v3", haproxy: "HAProxy",
+};
+const EXTERNAL = new Set(["gost-v2", "gost-v3", "haproxy"]);
+const engineResult = (c: BenchCandidate) => EXTERNAL.has(c.transport);
 /** A transport as the benchmark shows it. */
 export const benchLabel = (transport: string) => LABELS[transport] ?? transport.toUpperCase();
 
@@ -48,7 +53,11 @@ type T = (k: string, v?: Record<string, string | number>) => string;
 /** A failure in words: most are "no answer", which is what a filter or a firewall looks like. */
 function reason(t: T, error: string | null, names: Map<string, string>): string {
   const e = (error ?? "").toLowerCase();
-  if (e === "agent_old") return t("bench.err.old");
+  if (e === "agent_old" || e.startsWith("unknown transport")) return t("bench.err.old");
+  if (e.startsWith("engine_missing:")) return t("bench.engine.missing");
+  if (e.startsWith("engine_start:")) return t("bench.engine.failed");
+  if (e.startsWith("engine_version:")) return t("bench.engine.version");
+  if (e === "gre_bind") return t("bench.gre.bind");
   if (e.startsWith("no_address:")) return t("bench.err.noAddr", { name: names.get(e.split(":")[1]) ?? e.split(":")[1] });
   if (e === "busy") return t("bench.err.agentBusy");
   if (e.includes("refused")) return t("bench.err.refused");
@@ -130,6 +139,7 @@ export function BenchPanel({
   const [bench, setBench] = useState<Bench | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [external, setExternal] = useState(false);
   const [error, setError] = useState("");
   const [now, setNow] = useState(Date.now());
   const [showMore, setShowMore] = useState(false);
@@ -188,7 +198,7 @@ export function BenchPanel({
     setShowMore(false);
     setShowDetails(false);
     try {
-      const { id } = await api.benchStart(entry, exit, profile, port, sni.trim() || undefined);
+      const { id } = await api.benchStart(entry, exit, profile, port, sni.trim() || undefined, external);
       setNow(Date.now());
       setBench(await api.benchState(id));
     } catch (e) {
@@ -244,6 +254,16 @@ export function BenchPanel({
     </div>
   );
 
+  const enginesField = (
+    <div className="bench-sni">
+      <label className="small">
+        <input type="checkbox" checked={external} disabled={starting || running} onChange={(e) => setExternal(e.target.checked)} />
+        {" "}{t("bench.engine.enable")}
+      </label>
+      <p className="small muted">{t("bench.gre.available")}</p>
+    </div>
+  );
+
   const errorLine = error && (
     <p className="err small" role="alert">
       {error}
@@ -267,6 +287,7 @@ export function BenchPanel({
           {startButton(t("bench.run"), true)}
         </div>
         {sniField}
+        {enginesField}
         {errorLine}
       </div>
     );
@@ -347,8 +368,11 @@ export function BenchPanel({
   }
 
   // ---- results ----
-  const ok = cands.filter((c) => c.state === "ok");
-  const ranked = cands.filter((c) => c.score != null).sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+  const engines = cands.filter(engineResult);
+  const gre = cands.filter((c) => c.path === "gre");
+  const core = cands.filter((c) => !engineResult(c));
+  const ok = core.filter((c) => c.state === "ok");
+  const ranked = core.filter((c) => c.score != null).sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
   const best = ranked[0];
   const runnersUp = ranked.slice(1, 3);
   const finishedAgo = bench.finished ? ago(Math.max(0, (Date.now() - bench.finished) / 1000)) : null;
@@ -362,10 +386,10 @@ export function BenchPanel({
   const rest = [
     ...ranked.slice(3),
     ...ok.filter((c) => c.score == null),
-    ...cands.filter((c) => c.state === "fail"),
-    ...cands.filter((c) => c.state === "skip"),
+    ...core.filter((c) => c.state === "fail"),
+    ...core.filter((c) => c.state === "skip"),
   ];
-  const failedCount = cands.filter((c) => c.state === "fail").length;
+  const failedCount = core.filter((c) => c.state === "fail").length;
 
   // Why the best is the best, in a few words.
   const whys: string[] = [];
@@ -412,7 +436,7 @@ export function BenchPanel({
   const note = notes[0];
 
   const applyButton = (c: BenchCandidate, quiet: boolean) =>
-    isCurrent?.(c) ? (
+    engineResult(c) ? null : isCurrent?.(c) ? (
       <span className="bench-is-now">
         <Icon name="check" size={16} />
         {currentLabel}
@@ -579,6 +603,49 @@ export function BenchPanel({
         {startButton(t("bench.again"), false)}
       </div>
 
+      {gre.length > 0 && (
+        <section className="bench-rest" aria-label={t("bench.gre.title")}>
+          <h4>{t("bench.gre.title")}</h4>
+          <ul>
+            {gre.map((c) => (
+              <li key={c.key} className={`st-${c.state}`}>
+                <strong className="bench-t mono" dir="ltr">{benchLabel(c.transport)}</strong>
+                <span className="tag">{t(`bench.mode.${c.mode}`)}</span>
+                <span className="grow" />
+                <span className="small">
+                  {c.state === "fail" ? reason(t, c.error, names) : c.state === "ok"
+                    ? t("bench.engine.result", { ms: c.latency ? num(c.latency.p50_ms, 1) : "—", down: mbps(c.download_mbps), up: mbps(c.upload_mbps) })
+                    : t("bench.st.skip")}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {engines.length > 0 && (
+        <section className="bench-rest" aria-label={t("bench.engine.title")}>
+          <h4>{t("bench.engine.title")}</h4>
+          <p className="small muted">{t("bench.engine.how")}</p>
+          <ul>
+            {engines.map((c) => (
+              <li key={c.key} className={`st-${c.state}`}>
+                <strong className="bench-t mono" dir="ltr">{benchLabel(c.transport)}</strong>
+                <span className="tag">{t(`bench.mode.${c.mode}`)}</span>
+                <span className="grow" />
+                <span className="small">
+                  {c.state === "fail"
+                    ? reason(t, c.error, names)
+                    : c.state === "ok"
+                      ? t("bench.engine.result", { ms: c.latency ? num(c.latency.p50_ms, 1) : "—", down: mbps(c.download_mbps), up: mbps(c.upload_mbps) })
+                      : t("bench.st.skip")}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {showMore && (
         <div className="bench-rest">
           <ul>
@@ -616,6 +683,7 @@ export function BenchPanel({
       {!showMore && missing6 && !note && <p className="small muted bench-snapshot">{t("bench.ipv6.missing", { name: `⁨${name(missing6)}⁩` })}</p>}
 
       {sniField}
+      {enginesField}
       {errorLine}
     </div>
   );

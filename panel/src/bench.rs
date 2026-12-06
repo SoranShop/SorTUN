@@ -30,6 +30,7 @@ use sortun::speedtest::Latency;
 use tracing::debug;
 
 use crate::auth::now;
+use crate::bench_external::{self, ENGINES};
 use crate::config::random_hex;
 use crate::hub::Hub;
 use crate::wire::{BenchListening, BenchMeasured, LinkKind, Request};
@@ -57,6 +58,14 @@ const BUDGET: Duration = Duration::from_secs(60);
 /// The agent's test listeners that are up now.
 #[derive(Default)]
 pub struct Listeners(Arc<AtomicUsize>);
+
+pub(crate) struct Slot(Arc<AtomicUsize>);
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
 
 fn kind_of(name: &str) -> Option<TransportKind> {
     sortun::bench::TRANSPORTS
@@ -103,9 +112,11 @@ pub async fn listen(
         port: 0,
         bound: None,
     };
-    let Some(kind) = kind_of(transport) else {
+    let kind = kind_of(transport);
+    let external = bench_external::is_engine(transport);
+    if kind.is_none() && !external {
         return failed(format!("unknown transport {transport:?}"));
-    };
+    }
     let ip: Option<std::net::IpAddr> =
         match bind.map(|b| b.trim_start_matches('[').trim_end_matches(']').parse()) {
             None => None,
@@ -125,9 +136,31 @@ pub async fn listen(
         live.fetch_sub(1, Ordering::SeqCst);
         return failed("busy".into());
     }
+    let slot = Slot(live);
+    if external {
+        return match bench_external::listen(
+            transport,
+            token,
+            profile,
+            port,
+            ip,
+            Duration::from_millis(u64::from(wait_ms)),
+            slot,
+        )
+        .await
+        {
+            Ok((addr, explicit)) => BenchListening {
+                ok: true,
+                error: None,
+                port: addr.port(),
+                bound: explicit.then(|| addr.ip().to_string()),
+            },
+            Err(e) => failed(e.to_string()),
+        };
+    }
+    let kind = kind.expect("validated internal benchmark transport");
     let tls = if kind == TransportKind::Wss {
         if let Err(e) = crate::cert::ensure(tls.0, tls.1) {
-            live.fetch_sub(1, Ordering::SeqCst);
             return failed(format!("{e:#}"));
         }
         Some(tls)
@@ -153,20 +186,17 @@ pub async fn listen(
     }
     let acceptor = match bound {
         Ok(a) => a,
-        Err(e) => {
-            live.fetch_sub(1, Ordering::SeqCst);
-            return failed(e.to_string());
-        }
+        Err(e) => return failed(e.to_string()),
     };
     let local = acceptor.local_addr().ok();
     let port = local.map(|a| a.port()).unwrap_or(0);
     tokio::spawn(async move {
+        let _slot = slot;
         let result =
             sortun::bench::answer(acceptor, Duration::from_millis(u64::from(wait_ms))).await;
         if let Err(e) = result {
             debug!(error = %e, "a benchmark listener ended");
         }
-        live.fetch_sub(1, Ordering::SeqCst);
     });
     BenchListening {
         ok: true,
@@ -370,6 +400,9 @@ pub struct Ask {
     /// lets TLS through by its name, or stops it, shows.
     #[serde(default)]
     pub sni: Option<String>,
+    /// Also test separately installed local forwarding engines.
+    #[serde(default)]
+    pub external_engines: bool,
     /// Where to dial a server instead of its address, over IPv4 and over IPv6 (the tests,
     /// on one machine: a loopback address is never a server's address). Not read from a
     /// request.
@@ -507,6 +540,12 @@ fn candidates(
                 }
             }
         }
+        // Measure the external engines on the default server-to-server address only.
+        if ask.external_engines {
+            for engine in ENGINES {
+                add(engine, "public", public.clone(), None, None);
+            }
+        }
         for l in &private {
             let end = if &l.a == listener {
                 &l.addr_a
@@ -587,7 +626,12 @@ pub fn start(hub: &Arc<Hub>, ask: Ask) -> Result<String> {
     let (hub, run) = (hub.clone(), id.clone());
     tokio::spawn(async move {
         let token = random_hex(32).unwrap_or_default();
-        let ran = tokio::time::timeout(BUDGET, run_all(&hub, &run, &token, &ask, &stop)).await;
+        let budget = if ask.external_engines {
+            BUDGET + Duration::from_secs(35)
+        } else {
+            BUDGET
+        };
+        let ran = tokio::time::timeout(budget, run_all(&hub, &run, &token, &ask, &stop)).await;
         let stopped = stop.load(Ordering::SeqCst);
         hub.bench.with(&run, |b| {
             score(b);
@@ -691,7 +735,7 @@ async fn run_all(
     let mut ranked: Vec<&Candidate> = probed
         .candidates
         .iter()
-        .filter(|c| c.state == "ok")
+        .filter(|c| c.state == "ok" && !bench_external::is_engine(&c.transport))
         .collect();
     ranked.sort_by_key(|c| std::cmp::Reverse(c.score));
     let mut picked: Vec<Candidate> = Vec::new();
@@ -712,6 +756,26 @@ async fn run_all(
             if let Some(c) = ranked.iter().find(|c| c.path == path) {
                 picked.push((*c).clone());
             }
+        }
+    }
+    if !picked.iter().any(|p| p.path == "gre") {
+        if let Some(c) = ranked.iter().find(|c| c.path == "gre") {
+            picked.push((*c).clone());
+        }
+    }
+    for engine in ENGINES {
+        let best_engine = probed
+            .candidates
+            .iter()
+            .filter(|c| c.state == "ok" && c.transport == engine)
+            .filter_map(|c| c.latency.as_ref().map(|l| (c, l)))
+            .min_by(|(_, a), (_, b)| {
+                a.loss_percent()
+                    .total_cmp(&b.loss_percent())
+                    .then_with(|| (a.p50_ms + a.jitter_ms).total_cmp(&(b.p50_ms + b.jitter_ms)))
+            });
+        if let Some((c, _)) = best_engine {
+            picked.push(c.clone());
         }
     }
     for c in picked {
@@ -738,8 +802,9 @@ async fn run_all(
         )
         .await;
         hub.bench.candidate(id, &c.key, |x| {
-            let (_, m) = &got;
+            let (port, m) = &got;
             if m.ok {
+                x.port = port.or(x.port);
                 x.download_mbps = m.download_mbps;
                 x.upload_mbps = m.upload_mbps;
                 x.loaded = m.loaded.clone();
@@ -777,7 +842,7 @@ async fn measure(
     }
     // Over IPv6 the listener takes the address it is dialed at: every IPv4 address is
     // another listener's, on the same port.
-    let bind = is_v6(&c.host).then(|| c.host.clone());
+    let bind = (is_v6(&c.host) || c.path == "gre").then(|| c.host.clone());
     let listening: BenchListening = match hub
         .ask_as_within(
             &c.listener,
@@ -802,6 +867,9 @@ async fn measure(
             failed(listening.error.unwrap_or_else(|| "failed".into())),
         );
     }
+    if c.path == "gre" && listening.bound.as_deref() != Some(c.host.as_str()) {
+        return (None, failed("gre_bind".into()));
+    }
     if bind.is_some() && listening.bound.is_none() {
         // An agent from before IPv6 was measured listened on IPv4 only.
         return (None, failed("agent_old".into()));
@@ -817,7 +885,13 @@ async fn measure(
             &Request::BenchDial {
                 addr: format!("{host}:{}", listening.port),
                 token: token.into(),
-                transport: c.transport.clone(),
+                // The dialer speaks the authenticated payload through the selected
+                // TCP forwarder, not directly to the loopback benchmark backend.
+                transport: if bench_external::is_engine(&c.transport) {
+                    "tcpmux".into()
+                } else {
+                    c.transport.clone()
+                },
                 profile: profile.into(),
                 ping_ms: ping.as_millis() as u32,
                 seconds,
@@ -884,7 +958,11 @@ fn weights(profile: &str) -> (f64, f64, f64) {
 /// through but were not measured the same way, and are listed apart.
 pub fn score(b: &mut Bench) {
     let (ws, wl, wst) = weights(&b.profile);
-    let ok: Vec<&Candidate> = b.candidates.iter().filter(|c| c.state == "ok").collect();
+    let ok: Vec<&Candidate> = b
+        .candidates
+        .iter()
+        .filter(|c| c.state == "ok" && !bench_external::is_engine(&c.transport))
+        .collect();
     let speed_of = |c: &Candidate| match (c.download_mbps, c.upload_mbps) {
         (Some(d), Some(u)) => Some(0.7 * d + 0.3 * u),
         _ => None,
@@ -1042,6 +1120,7 @@ mod tests {
             port: 0,
             modes: vec!["direct".into()],
             sni: None,
+            external_engines: false,
             hosts: HashMap::from([(b.clone(), "192.0.2.2".to_owned())]),
             hosts6: HashMap::new(),
         };
@@ -1078,6 +1157,82 @@ mod tests {
         assert!(both
             .iter()
             .any(|(p, t, host)| p == "gre" && t == "kcp" && host == "10.77.0.2"));
+    }
+
+    #[test]
+    fn independent_engines_are_opt_in_and_never_tunnel_recommendations() {
+        let hub = Hub::new(crate::db::Db::in_memory().unwrap(), std::env::temp_dir());
+        let make = |external_engines: bool| Ask {
+            entry: "a".into(),
+            exit: "b".into(),
+            profile: "gaming".into(),
+            port: 0,
+            modes: vec!["direct".into()],
+            sni: None,
+            external_engines,
+            hosts: HashMap::from([("b".into(), "192.0.2.2".into())]),
+            hosts6: HashMap::new(),
+        };
+        let (off, _) = candidates(&hub, &[], &make(false)).unwrap();
+        assert!(!off.iter().any(|c| bench_external::is_engine(&c.transport)));
+        let (on, _) = candidates(&hub, &[], &make(true)).unwrap();
+        for engine in ENGINES {
+            assert!(on
+                .iter()
+                .any(|c| c.transport == engine && c.path == "public"));
+        }
+        let mut b = bench(
+            "gaming",
+            vec![
+                cand("tcpmux", "ok", 100.0, Some(10.0)),
+                cand("haproxy", "ok", 1.0, Some(1000.0)),
+            ],
+        );
+        score(&mut b);
+        assert_eq!(b.best.as_deref(), Some("tcpmux"));
+        assert!(b.candidates[1].score.is_none());
+    }
+
+    #[tokio::test]
+    async fn relay_passes_authenticated_data_with_installed_test_engines() {
+        // Set to a comma-separated subset of ENGINES on a machine with real binaries.
+        let Ok(engines) = std::env::var("SORTUN_TEST_ENGINES") else {
+            return;
+        };
+        let listeners = Listeners::default();
+        for engine in engines.split(',') {
+            assert!(bench_external::is_engine(engine));
+            let token = "ab".repeat(32);
+            let dir = tempfile::tempdir().unwrap();
+            let start = listen(
+                &listeners,
+                &token,
+                engine,
+                "balanced",
+                0,
+                3_000,
+                Some("127.0.0.1"),
+                (&dir.path().join("cert"), &dir.path().join("key")),
+            )
+            .await;
+            assert!(start.ok, "{engine}: {:?}", start.error);
+            let addr = format!("127.0.0.1:{}", start.port);
+            let measured = dial(&addr, &token, "tcpmux", "balanced", 300, 1, None).await;
+            assert!(measured.ok, "{engine}: {:?}", measured.error);
+            assert!(measured.latency.unwrap().received > 0, "{engine}");
+            assert!(measured.download_mbps.unwrap() > 0.0, "{engine}");
+            assert!(measured.upload_mbps.unwrap() > 0.0, "{engine}");
+            tokio::time::timeout(Duration::from_secs(3), async {
+                loop {
+                    if tokio::net::TcpStream::connect(&addr).await.is_err() {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                }
+            })
+            .await
+            .unwrap();
+        }
     }
 
     #[test]

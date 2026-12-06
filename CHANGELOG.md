@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2.1 - 2026-12-06
+
+- **GRE in the web benchmark.** Configured GRE links have their own results, and the best responsive GRE candidate is measured for throughput. Both servers must already share a GRE link.
+- **Optional GOST v2, GOST v3 and HAProxy benchmarks.** Test real authenticated SorTUN traffic through the installed TCP forwarding processes. The listening agent needs this release and the selected executable in its service PATH. These tests do not install engines, use the native GOST wire protocol, or change running tunnels.
+- **Self-contained web panel.** The signed Linux build includes the web interface inside the panel executable.
+
 ## 3.2.0 - 2026-12-06
 
 - **Opt-in fast recovery for TCPMux.** Give the primary a short head start before trying a backup after silent path loss. Existing tunnels keep their previous behavior unless enabled.
