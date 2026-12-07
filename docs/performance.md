@@ -136,3 +136,29 @@ In three loopback trials per setting, the first new TCP reply took about
 ping, and 11–16 s with the new setting. The existing backup stream kept working
 through failback in all three opt-in trials. These results are not WAN
 performance guarantees; packet loss and sustained latency need separate tests.
+
+## Compare configured paths (direct mode)
+
+Run this on the dialing entry with a config that already has a primary and
+at least one fallback: `sortun pathcheck -c /etc/sortun/my-tunnel.toml --samples 5`.
+Use `--json` for structured output. Supported transports are TCPMux, WS/WSS and
+KCP with mux enabled, and native QUIC. The command briefly opens an extra
+encrypted session to each configured address and sends the ordinary health
+request. Builds without QUIC or KCP cannot measure those transports. The
+first version supports direct mode only, not Auto, reverse mode, or plain TCP.
+It does not ping ICMP, contact forwarded applications, change routes, restart the
+tunnel, or alter the config. Only configured path addresses are tested.
+
+The report separates handshake success from replies after authentication. It
+ranks by fewest missing probe replies, then median reply time and observed jitter.
+A missing reply is not a measurement of raw IP packet loss. Keep the primary on
+ties; treat the recommendation as a snapshot, not an automatic switch.
+This diagnostic does not change the panel's transport benchmark.
+The per-address idea comes from [BackPack Exit Health](https://github.com/AminMGMT/BackPack/blob/9cbd391/docs/failover-load-balancing.md)
+and [C-Tunnel's path-quality diagnostics](https://github.com/CIAUB/C-Tunnel/blob/v2.2.0/CHANGELOG.md).
+This implementation uses SorTUN's encrypted health exchange rather than ICMP.
+
+With the default transports compiled in, run the disposable loopback checks with
+`python3 tests/pathcheck_loopback.py --binary target/debug/sortun` (OpenSSL is
+needed for the generated WSS test certificate). The WSS test also checks that
+an incorrect certificate pin is rejected.

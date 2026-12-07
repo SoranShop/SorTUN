@@ -57,6 +57,17 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Compare configured primary and backup routes of a direct multiplexed entry.
+    Pathcheck {
+        #[arg(short, long, default_value = "/etc/sortun/config.toml")]
+        config: PathBuf,
+        /// Number of probes on each authenticated route (1–10).
+        #[arg(long, default_value_t = 5)]
+        samples: u8,
+        /// Output a machine-readable report.
+        #[arg(long)]
+        json: bool,
+    },
     /// Generate a random token for `tunnel.token`.
     Token,
     /// Print the `tunnel.tls.pin_sha256` value of a certificate (PEM file), for dialing
@@ -141,6 +152,38 @@ fn main() -> Result<()> {
             watch,
             json,
         } => status(&config, watch, json),
+        Command::Pathcheck {
+            config,
+            samples,
+            json,
+        } => {
+            let config = Config::load(&config)?;
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?;
+            let report = runtime.block_on(sortun::pathcheck::check(&config, samples))?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                println!("Transport: {}", report.transport);
+                for path in &report.paths {
+                    let role = if path.primary { "primary" } else { "backup" };
+                    let rtt = path
+                        .median_rtt_ms
+                        .map_or("—".into(), |v| format!("{v:.1} ms"));
+                    let jitter = path.jitter_ms.map_or("—".into(), |v| format!("{v:.1} ms"));
+                    println!(
+                        "{} ({role}): {}/{} replies · median RTT {rtt} · jitter {jitter}",
+                        path.address, path.replies, path.probes
+                    );
+                }
+                println!(
+                    "Recommended: {}",
+                    report.recommended.as_deref().unwrap_or("no path answered")
+                );
+            }
+            Ok(())
+        }
         Command::Token => {
             let mut bytes = [0u8; 24];
             getrandom::fill(&mut bytes).map_err(|e| anyhow::anyhow!("{e}"))?;
