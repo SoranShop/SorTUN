@@ -6,6 +6,7 @@ import type { ServerInfo } from "./api";
 import { pairTunnels, rateParts } from "./derive";
 import type { Tunnel, TunnelState } from "./derive";
 import { useApp } from "./store";
+import type { Live } from "./Shell";
 import { Chart } from "./Chart";
 import { RouteRecovery } from "./RouteRecovery";
 import { Card, Dialog, Empty, Icon, Menu, Seg, Sep, Skeleton, Stat, Tabs, useAgo, useSpan } from "./ui";
@@ -358,6 +359,7 @@ type Action = "start" | "stop" | "restart" | "delete" | "rotate";
 /** One tunnel, on a page of its own. */
 function TunnelPage({
   tunnel,
+  live,
   servers,
   onBack,
   onAct,
@@ -365,6 +367,7 @@ function TunnelPage({
   onRename,
 }: {
   tunnel: Tunnel;
+  live: Live;
   servers: ServerInfo[];
   onBack: () => void;
   onAct: (a: Action) => void;
@@ -375,11 +378,14 @@ function TunnelPage({
   const { t, num } = useApp();
   const span = useSpan();
   const [tab, setTab] = useState<TunnelTab>("overview");
+  const benchAnchor = useRef<HTMLDivElement>(null);
+  const showBench = () => {
+    setTab("tools");
+    requestAnimationFrame(() => benchAnchor.current?.focus());
+  };
   const { links, networks, loaded: networksLoaded } = useNetworks();
   const forwards = tunnel.entry?.tunnel.forwards ?? tunnel.exit?.tunnel.forwards ?? [];
   const status = tunnel.entry?.tunnel.status ?? null;
-  const up = tunnel.state === "up";
-  const r = rateParts(tunnel.rate);
   const moved = bytes(status ? status.totals.bytes_up + status.totals.bytes_down : 0);
   const mode = tunnel.entry?.tunnel.mode ?? tunnel.exit?.tunnel.mode ?? "";
   // What the tunnel runs over now, as the benchmark names it: its core transport (tcp is measured with mux), its
@@ -392,6 +398,10 @@ function TunnelPage({
   // ... whether it dials an IPv6 address, and the server name a wss tunnel sends (its own, else the WebSocket
   // host's), which the benchmark tries wss with too.
   const dialerSide = mode === "reverse" ? tunnel.exit : tunnel.entry;
+  const dialPeer = dialerSide?.tunnel.status?.peer;
+  const configured = dialerSide?.tunnel.remote;
+  const active = dialerSide?.server.online && dialerSide.tunnel.active !== false && dialPeer?.connected && dialPeer.remote && configured
+    ? (dialPeer.remote === configured ? "primary" : "fallback") : undefined;
   const overV6 = !overGre && isV6((dialerSide?.tunnel.remote ?? "").replace(/:\d+$/, ""));
   const [tunnelSni, setTunnelSni] = useState("");
   const dialerId = dialerSide?.server.id;
@@ -472,7 +482,15 @@ function TunnelPage({
             />
           </div>
         </div>
-        <RouteScene tunnel={tunnel} />
+        <RouteScene tunnel={tunnel} live={live} kind={overGre ? networks.find((n) => n.id === overLink?.network)?.kind?.toUpperCase() : overV6 ? "IPv6" : undefined} active={active} />
+        {tunnel.paired && (
+          <div className="command-action">
+            <button className="btn btn-primary btn-sm" type="button" onClick={showBench}>
+              <Icon name="gauge" size={17} />{t("command.openBench")}
+            </button>
+            <span className="small muted">{t("command.benchHint")}</span>
+          </div>
+        )}
       </section>
 
       {tunnel.state === "down" && (
@@ -566,16 +584,7 @@ function TunnelPage({
       />
 
       <div className="tab-panel" role="tabpanel" id="td-panel-overview" aria-labelledby="td-tab-overview" hidden={tab !== "overview"}>
-        <div className="stats five">
-          <div className="card stat-card">
-            <Stat label={t("td.rate")} icon="pulse" tone="water" value={up ? num(r.value, r.decimals) : "—"} unit={up ? r.unit : undefined} />
-          </div>
-          <div className="card stat-card">
-            <Stat label={t("tun.rtt")} icon="clock" value={up && tunnel.rtt != null ? num(tunnel.rtt, 0) : "—"} unit={up && tunnel.rtt != null ? "ms" : undefined} />
-          </div>
-          <div className="card stat-card">
-            <Stat label={t("tun.conns")} icon="link" value={up ? num(tunnel.connections) : "—"} />
-          </div>
+        <div className="grid-2">
           <div className="card stat-card">
             <Stat label={t("tun.sessions")} icon="tunnels" value={status?.peer.sessions != null ? num(status.peer.sessions) : "—"} />
           </div>
@@ -645,6 +654,7 @@ function TunnelPage({
         </Card>
 
         {tunnel.paired && tunnel.entry && tunnel.exit && (
+          <div ref={benchAnchor} tabIndex={-1} role="region" aria-label={t("bench.title")} className="command-bench-anchor">
           <Card title={t("bench.title")} sub={t("bench.sub")}>
             <BenchPanel
               entry={tunnel.entry.server.id}
@@ -663,6 +673,7 @@ function TunnelPage({
               onApply={(choice) => onEdit(choice)}
             />
           </Card>
+          </div>
         )}
       </div>
 
@@ -693,12 +704,14 @@ type Filter = "all" | TunnelState;
 
 export function TunnelsPage({
   servers,
+  live,
   loaded,
   open,
   setOpen,
   onChanged,
 }: {
   servers: ServerInfo[];
+  live: Live;
   loaded: boolean;
   open: string | null;
   setOpen: (name: string | null) => void;
@@ -879,6 +892,7 @@ export function TunnelsPage({
         <TunnelPage
           key={openTunnel.name}
           tunnel={openTunnel}
+          live={live}
           onBack={() => setOpen(null)}
           servers={servers}
           onAct={(a) => setAct({ name: openTunnel.name, action: a })}

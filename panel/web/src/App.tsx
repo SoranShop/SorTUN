@@ -243,6 +243,7 @@ export function App() {
           {route.page === "servers" && <ServersPage servers={servers} loaded={loaded} agentsOn={agentsOn} onChanged={changed} />}
           {route.page === "tunnels" && (
             <TunnelsPage
+              live={live}
               servers={servers}
               loaded={loaded}
               open={route.tunnel ?? null}
