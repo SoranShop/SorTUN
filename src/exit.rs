@@ -75,7 +75,7 @@ impl Exit {
     }
 }
 
-pub async fn run(config: Config) -> Result<()> {
+pub async fn run(config: Config, relay_listener: Option<Listener>) -> Result<()> {
     let tuning = config.tuning();
     let mux = config.mux();
     let transport = Settings::new(&config.tunnel, config.kcp());
@@ -164,7 +164,9 @@ pub async fn run(config: Config) -> Result<()> {
             }
             Mode::Direct => {
                 let addr = config.tunnel.listen.as_deref().expect("validated");
-                let listeners = if config.tunnel.transport == TransportKind::Auto {
+                let listeners = if let Some(listener) = relay_listener {
+                    vec![("", listener)]
+                } else if config.tunnel.transport == TransportKind::Auto {
                     auto::bind_all(&transport, &config.tunnel.token, addr, &tuning).await?
                 } else {
                     vec![(

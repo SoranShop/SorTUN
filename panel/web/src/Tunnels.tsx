@@ -375,7 +375,7 @@ function TunnelPage({
   const { t, num } = useApp();
   const span = useSpan();
   const [tab, setTab] = useState<TunnelTab>("overview");
-  const { links } = useNetworks();
+  const { links, networks, loaded: networksLoaded } = useNetworks();
   const forwards = tunnel.entry?.tunnel.forwards ?? tunnel.exit?.tunnel.forwards ?? [];
   const status = tunnel.entry?.tunnel.status ?? null;
   const up = tunnel.state === "up";
@@ -655,6 +655,8 @@ function TunnelPage({
               applyLabel={t("bench.useTunnel")}
               currentLabel={t("bench.currentTunnel")}
               context="tunnel"
+              links={networksLoaded ? links : undefined}
+              networks={networks}
               sni={tunnelSni}
               isCurrent={(c) => c.transport === nowCore && c.mode === mode && (isPrivatePath(c.path) ? c.network === overLink?.network : !overGre) && (c.path === "ipv6") === overV6 && !c.sni === !tunnelSni}
               onApply={(choice) => onEdit(choice)}

@@ -9,8 +9,6 @@ pub mod auth;
 pub mod backup;
 pub mod bench;
 mod bench_external;
-mod bench_gost;
-mod bench_haproxy;
 pub mod calendar;
 pub mod cause;
 pub mod cert;

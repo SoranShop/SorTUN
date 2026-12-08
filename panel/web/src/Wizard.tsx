@@ -18,7 +18,7 @@ import type { ProxyChoice } from "./ProxyProtocol";
 import { Choice, More, noteOf, pairOf } from "./Choice";
 import { BenchPanel, benchLabel, isV6 } from "./Benchmark";
 import type { BenchChoice } from "./Benchmark";
-import { MUX_OPTIONAL, TRANSPORTS, joinTransport, transportLabel } from "./transport";
+import { MUX_OPTIONAL, TRANSPORTS, RELAY_NAMES, joinTransport, transportLabel } from "./transport";
 import { FIRST_TUNNEL_PORT, freeTunnelPort, hostOf, portOf, portsInUse } from "./ports";
 import { fallbackList } from "./fallback";
 
@@ -98,7 +98,7 @@ export function Wizard({ servers, onClose }: { servers: ServerInfo[]; onClose: (
   // its IPv6 address, or (for a tunnel that was made over a private network) its private one.
   const listenHost = isV6(dialHost) ? "[::]" : "0.0.0.0";
   const [netId, setNetId] = useState("");
-  const { networks, links } = useNetworks();
+  const { networks, links, loaded: networksLoaded } = useNetworks();
   const [wsPath, setWsPath] = useState("/");
   const [wsHost, setWsHost] = useState("");
   const [sni, setSni] = useState("");
@@ -419,6 +419,8 @@ export function Wizard({ servers, onClose }: { servers: ServerInfo[]; onClose: (
                     applyLabel={t("bench.useWizard")}
                     currentLabel={t("bench.chosenWizard")}
                     context="wizard"
+                    links={networksLoaded ? links : undefined}
+                    networks={networks}
                     sni={sni}
                     isCurrent={(c) =>
                       c.transport === joinTransport(transport, muxOn).core &&
@@ -432,7 +434,7 @@ export function Wizard({ servers, onClose }: { servers: ServerInfo[]; onClose: (
                 </div>
                 <div className="wz-fields">
                   <Choice label={t("wz.modeLabel")} value={mode} options={[["reverse", t("wz.mode.reverse")], ["direct", t("wz.mode.direct")]]} onChange={setMode} hint={t(`wz.mode.${mode}.d`)} />
-                  <Choice label={t("wz.transport")} mono value={transport} options={TRANSPORTS.map((x) => [x, x])} onChange={setTransport} hint={t(`wz.tr.${transport}`)} />
+                  <Choice label={t("wz.transport")} mono value={transport} options={TRANSPORTS.map((x) => [x, RELAY_NAMES[x] ?? x])} onChange={setTransport} hint={t(`wz.tr.${transport}`)} />
                   <Choice label={t("wz.profile")} value={profile} options={PROFILES.map((p) => [p, t(`wz.pf.${p}`)])} onChange={setProfile} hint={t(`wz.pf.${profile}.d`)} />
                 </div>
                 <More title={t("more.title")} note={kindNote} show={step === 1 && !!error}>

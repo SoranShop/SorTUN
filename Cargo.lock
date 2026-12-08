@@ -927,7 +927,7 @@ dependencies = [
 
 [[package]]
 name = "sortun"
-version = "3.2.2"
+version = "3.3.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -949,6 +949,7 @@ dependencies = [
  "serde",
  "serde_json",
  "socket2",
+ "tempfile",
  "time",
  "tokio",
  "tokio-rustls",
@@ -960,7 +961,7 @@ dependencies = [
 
 [[package]]
 name = "sortun-panel"
-version = "3.2.2"
+version = "3.3.0"
 dependencies = [
  "anyhow",
  "argon2",

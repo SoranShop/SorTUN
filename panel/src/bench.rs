@@ -958,11 +958,7 @@ fn weights(profile: &str) -> (f64, f64, f64) {
 /// through but were not measured the same way, and are listed apart.
 pub fn score(b: &mut Bench) {
     let (ws, wl, wst) = weights(&b.profile);
-    let ok: Vec<&Candidate> = b
-        .candidates
-        .iter()
-        .filter(|c| c.state == "ok" && !bench_external::is_engine(&c.transport))
-        .collect();
+    let ok: Vec<&Candidate> = b.candidates.iter().filter(|c| c.state == "ok").collect();
     let speed_of = |c: &Candidate| match (c.download_mbps, c.upload_mbps) {
         (Some(d), Some(u)) => Some(0.7 * d + 0.3 * u),
         _ => None,
@@ -1160,7 +1156,7 @@ mod tests {
     }
 
     #[test]
-    fn independent_engines_are_opt_in_and_never_tunnel_recommendations() {
+    fn external_engines_can_be_ranked_with_measured_tunnels() {
         let hub = Hub::new(crate::db::Db::in_memory().unwrap(), std::env::temp_dir());
         let make = |external_engines: bool| Ask {
             entry: "a".into(),
@@ -1189,8 +1185,8 @@ mod tests {
             ],
         );
         score(&mut b);
-        assert_eq!(b.best.as_deref(), Some("tcpmux"));
-        assert!(b.candidates[1].score.is_none());
+        assert_eq!(b.best.as_deref(), Some("haproxy"));
+        assert!(b.candidates[1].score.is_some());
     }
 
     #[tokio::test]

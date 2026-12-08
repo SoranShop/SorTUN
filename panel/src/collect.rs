@@ -406,7 +406,7 @@ async fn tunnel(name: &str, path: &Path, services: &dyn Services) -> TunnelInfo 
         name: name.to_owned(),
         role: role_name(config.role).to_owned(),
         mode: mode_name(config.mode).to_owned(),
-        transport: config.tunnel.transport.name().to_owned(),
+        transport: config.transport_label().to_owned(),
         profile: config.profile.name().to_owned(),
         encryption: config.tunnel.encryption.name().to_owned(),
         listen: config.tunnel.listen.clone(),
