@@ -263,6 +263,12 @@ jobs:
       - run: shellcheck tests/gre_ns.sh
       - run: cargo build -p sortun -p sortun-panel
       - run: sudo bash tests/gre_ns.sh target/debug/sortun-panel target/debug/sortun
+      - name: Benchmark over a real WireGuard link
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y wireguard-tools
+          shellcheck tests/wireguard_ns.sh
+          sudo bash tests/wireguard_ns.sh target/debug/sortun-panel
 
   # The panel the way a person uses it: Playwright drives a real browser against a real panel
   # and a real agent (tunnels run as child processes, so no systemd is needed here). It covers

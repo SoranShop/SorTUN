@@ -562,6 +562,18 @@ function BenchRun({
 
   const mbps = (v: number | null) => (v != null ? num(v, v < 10 ? 1 : 0) : "—");
 
+  const measured = ranked.filter((c) => c.state === "ok" && canUse(c) && (speedOf(c) ?? 0) > 0);
+  const fastest = [...measured].sort((a, b) => speedOf(b)! - speedOf(a)! || (b.score ?? 0) - (a.score ?? 0))[0];
+  const steadiest = [...measured].filter((c) => c.parts != null).sort((a, b) => b.parts!.stability - a.parts!.stability || (b.score ?? 0) - (a.score ?? 0))[0];
+  const podium = [...new Set([measured[0], fastest, steadiest, ...measured])].filter(Boolean).slice(0, 3);
+  const maxRate = Math.max(1, ...measured.flatMap((c) => [c.download_mbps ?? 0, c.upload_mbps ?? 0]));
+  const lane = (label: string, value: number | null, type: "down" | "up") => (
+    <div className={`compare-lane is-${type}`}>
+      <span>{label}</span><bdi className="num">{mbps(value)}</bdi>
+      <span className="compare-track" aria-hidden="true"><i style={{ width: `${100 * Math.max(0, value ?? 0) / maxRate}%` }} /></span>
+    </div>
+  );
+
   return (
     <div className="bench">
       {bench.quick && <p className="small muted">{t("bench.quick.result")}</p>}
@@ -573,6 +585,27 @@ function BenchRun({
         </p>
       )}
 
+      {bench.state === "done" && podium.length > 0 && (
+        <section className="bench-compare" aria-label={t("compare.title")}>
+          <header><h3>{t("compare.title")}</h3><span className="muted small">{t("compare.scale")}</span></header>
+          <ol>
+            {podium.map((c) => (
+              <li key={c.key}>
+                <div className="compare-name">
+                  <strong className="mono" dir="ltr">{benchLabel(c.transport)}</strong>
+                  <span className="tag">{t(`bench.mode.${c.mode}`)}</span>
+                  <PathTags c={c} />
+                  {c === fastest && <span className="compare-award">{t("compare.fastest")}</span>}
+                  {c === steadiest && <span className="compare-award steady">{t("compare.steady")}</span>}
+                </div>
+                {lane(t("bench.m.down"), c.download_mbps, "down")}
+                {lane(t("bench.m.up"), c.upload_mbps, "up")}
+                <div className="compare-end"><bdi className="small muted">{c.latency ? `${num(c.latency.p50_ms, 0)} ms` : "—"}</bdi>{applyButton(c, true)}</div>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
       {best ? (
         <section className={`bench-best ${tone(best.score ?? 0)}`} aria-label={t("bench.recommended")}>
           <ScoreRing score={best.score ?? 0} />

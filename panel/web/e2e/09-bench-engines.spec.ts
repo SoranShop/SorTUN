@@ -100,6 +100,10 @@ test("opt-in auto bench selects the fastest measured compatible route and does n
   const gost = wizard.getByRole("group", { name: "Transport" }).getByRole("button", { name: "GOST v3", exact: true });
   await expect(auto).toBeVisible();
   await expect(gost).toHaveAttribute("aria-pressed", "false");
+  const compare = wizard.getByRole("region", { name: "Measured routes" });
+  const champion = compare.getByRole("listitem").filter({ hasText: "GOST v3" });
+  await expect(champion.getByText("Fastest", { exact: true })).toBeVisible();
+  await expect(compare.getByText("HAProxy", { exact: true })).toHaveCount(0);
   await auto.click();
   await expect(gost).toHaveAttribute("aria-pressed", "true");
   await expect(wizard.getByText("Quick estimate: 1 second per direction.", { exact: false })).toBeVisible();
