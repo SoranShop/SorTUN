@@ -7,9 +7,16 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  pull_request:
+    paths:
+      - ".github/workflows/release.yml"
+      - "build.rs"
+      - "scripts/bundle-relays.sh"
+      - "src/relay_*.rs"
+      - "src/external_relay.rs"
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -32,13 +39,15 @@ jobs:
             cross: true
     steps:
       - uses: actions/checkout@v4
-      - name: Tag matches the version in Cargo.toml
+      - name: Determine package version and verify any release tag
         run: |
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+          test -n "$version"
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "v$version" != "$GITHUB_REF_NAME" ]; then
             echo "tag $GITHUB_REF_NAME does not match Cargo.toml version $version" >&2
             exit 1
           fi
+          echo "SORTUN_PACKAGE_TAG=v$version" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -50,6 +59,12 @@ jobs:
           cache-dependency-path: panel/web/package-lock.json
       - run: npm ci && npm run build
         working-directory: panel/web
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+        with:
+          version: 0.15.2
+      - name: Build and verify bundled relay engines
+        run: |
+          bash scripts/bundle-relays.sh "${{ matrix.arch }}" .release-relays
       - if: ${{ !matrix.cross }}
         run: sudo apt-get update && sudo apt-get install -y musl-tools qemu-user
       - if: ${{ !matrix.cross }}
@@ -64,20 +79,28 @@ jobs:
           tool: cross
       - if: ${{ matrix.cross }}
         run: cross build --release --locked --target ${{ matrix.target }} -p sortun -p sortun-panel
+      - name: Verify the native bundled executables with no installed engine
+        if: ${{ !matrix.cross }}
+        run: |
+          env PATH=/nonexistent target/${{ matrix.target }}/release/sortun relay-check
+          qemu-x86_64 -cpu qemu64 .release-relays/gost-v2 -V
+          qemu-x86_64 -cpu qemu64 .release-relays/gost-v3 -V
+          qemu-x86_64 -cpu qemu64 .release-relays/haproxy -v
       - name: Package
         run: |
-          name="sortun-$GITHUB_REF_NAME-${{ matrix.arch }}-linux"
+          name="sortun-$SORTUN_PACKAGE_TAG-${{ matrix.arch }}-linux"
           mkdir "$name"
           cp "target/${{ matrix.target }}/release/sortun" "target/${{ matrix.target }}/release/sortun-panel" README.md README_FA.md CHANGELOG.md "$name/"
           cp -r configs systemd scripts assets "$name/"
+          cp -r .release-relays/notices "$name/relay-notices"
           tar czf "$name.tar.gz" "$name"
           sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
       - name: Run the packaged x86-64 release on a baseline CPU
         if: ${{ !matrix.cross }}
         run: |
           ulimit -c 0
-          tar -xzf "sortun-$GITHUB_REF_NAME-x86_64-linux.tar.gz" -C "$RUNNER_TEMP"
-          python3 tests/release_x86_baseline.py "$RUNNER_TEMP/sortun-$GITHUB_REF_NAME-x86_64-linux"
+          tar -xzf "sortun-$SORTUN_PACKAGE_TAG-x86_64-linux.tar.gz" -C "$RUNNER_TEMP"
+          python3 tests/release_x86_baseline.py "$RUNNER_TEMP/sortun-$SORTUN_PACKAGE_TAG-x86_64-linux"
       - uses: actions/upload-artifact@v4
         with:
           name: sortun-${{ matrix.arch }}
@@ -86,6 +109,9 @@ jobs:
             sortun-*.tar.gz.sha256
 
   publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
     needs: build
     runs-on: ubuntu-latest
     steps:

@@ -57,6 +57,8 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Check that all three managed relay engines can actually run on this host.
+    RelayCheck,
     /// Generate a random token for `tunnel.token`.
     Token,
     /// Print the `tunnel.tls.pin_sha256` value of a certificate (PEM file), for dialing
@@ -141,6 +143,22 @@ fn main() -> Result<()> {
             watch,
             json,
         } => status(&config, watch, json),
+        Command::RelayCheck => {
+            use sortun::external_relay::{smoke_test, RelayEngine};
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?;
+            for engine in [
+                RelayEngine::GostV2,
+                RelayEngine::GostV3,
+                RelayEngine::HAProxy,
+            ] {
+                rt.block_on(smoke_test(engine))
+                    .with_context(|| engine.as_str())?;
+                println!("{}: OK", engine.as_str());
+            }
+            Ok(())
+        }
         Command::Token => {
             let mut bytes = [0u8; 24];
             getrandom::fill(&mut bytes).map_err(|e| anyhow::anyhow!("{e}"))?;

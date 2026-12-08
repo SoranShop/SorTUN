@@ -50,7 +50,9 @@ pub(super) fn command(
         .context("create private HAProxy relay config")?;
     file.write_all(contents.as_bytes())
         .context("write HAProxy relay config")?;
-    let mut cmd = Command::new("haproxy");
+    let program =
+        super::relay_bundle::program(super::external_relay::RelayEngine::HAProxy, directory)?;
+    let mut cmd = Command::new(program);
     cmd.arg("-db")
         .arg("-dR")
         .arg("-f")
