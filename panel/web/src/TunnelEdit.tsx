@@ -286,6 +286,7 @@ export function TunnelEdit({ tunnel, servers, preset, onBack }: { tunnel: Tunnel
     setMuxOn(true);
     chooseNetwork(preset.network ?? "");
     if (preset.host) setDialHost(preset.host);
+    if (preset.path === "wireguard" && preset.host) setListenHost(preset.host);
     if (preset.sni) setSni(preset.sni);
     setPresetDone(true);
   }, [initial]); // eslint-disable-line react-hooks/exhaustive-deps

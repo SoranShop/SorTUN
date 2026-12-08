@@ -96,7 +96,9 @@ export function Wizard({ servers, onClose }: { servers: ServerInfo[]; onClose: (
   const [dialHost, setDialHost] = useState("");
   // The host the accepting side listens on: every IPv4 address, every address (IPv6 too) when it is dialed at
   // its IPv6 address, or (for a tunnel that was made over a private network) its private one.
-  const listenHost = isV6(dialHost) ? "[::]" : "0.0.0.0";
+  const [wgBind, setWgBind] = useState<{ entry: string; exit: string; mode: string; host: string } | null>(null);
+  const listenHost = wgBind?.entry === entry && wgBind.exit === exit && wgBind.mode === mode && wgBind.host === dialHost
+    ? wgBind.host : isV6(dialHost) ? "[::]" : "0.0.0.0";
   const [netId, setNetId] = useState("");
   const { networks, links, loaded: networksLoaded } = useNetworks();
   const [wsPath, setWsPath] = useState("/");
@@ -158,6 +160,7 @@ export function Wizard({ servers, onClose }: { servers: ServerInfo[]; onClose: (
     setTransport(c.transport === "tcpmux" ? "tcp" : c.transport);
     setMuxOn(true);
     setNetId(c.network ?? "");
+    setWgBind(c.path === "wireguard" && c.host ? { entry, exit, mode: c.mode, host: c.host } : null);
     if (c.host) {
       setDialHost(c.host);
       setDialTouched(true);

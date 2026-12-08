@@ -44,6 +44,15 @@ const PROBE_PING: Duration = Duration::from_millis(1000);
 const SPEED_PING: Duration = Duration::from_millis(300);
 /// Seconds of data each way in the speed stage, and on how many streams.
 const SPEED_SECONDS: u32 = 2;
+const QUICK_SPEED_SECONDS: u32 = 1;
+
+const fn speed_seconds(quick: bool) -> u32 {
+    if quick {
+        QUICK_SPEED_SECONDS
+    } else {
+        SPEED_SECONDS
+    }
+}
 const SPEED_STREAMS: usize = 4;
 /// Candidates that get the speed stage.
 const SPEED_TOP: usize = 3;
@@ -325,6 +334,9 @@ pub struct Bench {
     pub entry: String,
     pub exit: String,
     pub profile: String,
+    /// Measurements used the shorter throughput sampling window.
+    #[serde(default)]
+    pub quick: bool,
     /// `probe`, `speed`, `done`, `stopped` or `failed`.
     pub state: String,
     /// Unix milliseconds.
@@ -403,6 +415,12 @@ pub struct Ask {
     /// Also test separately installed local forwarding engines.
     #[serde(default)]
     pub external_engines: bool,
+    /// Optional addresses on an operator-configured WireGuard link; never keys or endpoints.
+    #[serde(default)]
+    pub wireguard: Option<WireguardPair>,
+    /// Use a shorter throughput window; it does not change probes or candidates.
+    #[serde(default)]
+    pub quick: bool,
     /// Where to dial a server instead of its address, over IPv4 and over IPv6 (the tests,
     /// on one machine: a loopback address is never a server's address). Not read from a
     /// request.
@@ -410,6 +428,18 @@ pub struct Ask {
     pub hosts: HashMap<String, String>,
     #[serde(skip)]
     pub hosts6: HashMap<String, String>,
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct WireguardPair {
+    entry: std::net::Ipv4Addr,
+    exit: std::net::Ipv4Addr,
+}
+
+impl WireguardPair {
+    fn valid(&self) -> bool {
+        self.entry.is_private() && self.exit.is_private() && self.entry != self.exit
+    }
 }
 
 fn balanced() -> String {
@@ -546,6 +576,14 @@ fn candidates(
                 add(engine, "public", public.clone(), None, None);
             }
         }
+        if let Some(wg) = &ask.wireguard {
+            let host = if listener == &ask.entry {
+                wg.entry
+            } else {
+                wg.exit
+            };
+            add("tcpmux", "wireguard", host.to_string(), None, None);
+        }
         for l in &private {
             let end = if &l.a == listener {
                 &l.addr_a
@@ -574,6 +612,7 @@ pub fn start(hub: &Arc<Hub>, ask: Ask) -> Result<String> {
     }
     if !matches!(ask.profile.as_str(), "balanced" | "ultraspeed" | "gaming")
         || ask.sni.as_deref().is_some_and(|s| !valid_sni(s))
+        || ask.wireguard.as_ref().is_some_and(|p| !p.valid())
     {
         bail!("bad_input");
     }
@@ -608,6 +647,7 @@ pub fn start(hub: &Arc<Hub>, ask: Ask) -> Result<String> {
             entry: ask.entry.clone(),
             exit: ask.exit.clone(),
             profile: ask.profile.clone(),
+            quick: ask.quick,
             state: "probe".into(),
             started: now() * 1000,
             finished: None,
@@ -626,11 +666,11 @@ pub fn start(hub: &Arc<Hub>, ask: Ask) -> Result<String> {
     let (hub, run) = (hub.clone(), id.clone());
     tokio::spawn(async move {
         let token = random_hex(32).unwrap_or_default();
-        let budget = if ask.external_engines {
-            BUDGET + Duration::from_secs(35)
-        } else {
-            BUDGET
-        };
+        let budget = BUDGET
+            + Duration::from_secs(
+                if ask.external_engines { 35 } else { 0 }
+                    + if ask.wireguard.is_some() { 18 } else { 0 },
+            );
         let ran = tokio::time::timeout(budget, run_all(&hub, &run, &token, &ask, &stop)).await;
         let stopped = stop.load(Ordering::SeqCst);
         hub.bench.with(&run, |b| {
@@ -677,11 +717,42 @@ async fn run_all(
     stop: &AtomicBool,
 ) -> Result<()> {
     let bench = hub.bench.get(id).ok_or_else(|| anyhow!("gone"))?;
+    let wireguard_ok = if let Some(wg) = &ask.wireguard {
+        let check = |server: &str, local: std::net::Ipv4Addr, peer: std::net::Ipv4Addr| {
+            let server = server.to_owned();
+            async move {
+                hub.ask_as_within::<crate::wire::Ack>(
+                    &server,
+                    &Request::BenchWireguardPath {
+                        local: local.to_string(),
+                        peer: peer.to_string(),
+                    },
+                    Duration::from_secs(4),
+                )
+                .await
+                .is_ok_and(|reply| reply.ok)
+            }
+        };
+        let (a, b) = tokio::join!(
+            check(&ask.entry, wg.entry, wg.exit),
+            check(&ask.exit, wg.exit, wg.entry)
+        );
+        a && b
+    } else {
+        false
+    };
     // Stage 1: lanes side by side, each one's candidates in turn. A lane is one listening
     // server, TCP or UDP, over IPv4 or IPv6: the IPv6 lane listens on the server's IPv6
     // address, on the same port as the IPv4 one.
     let mut lanes: Vec<((String, bool, bool), Vec<Candidate>)> = Vec::new();
     for c in bench.candidates {
+        if c.path == "wireguard" && !wireguard_ok {
+            hub.bench.candidate(id, &c.key, |x| {
+                x.state = "fail".into();
+                x.error = Some("wireguard_route".into());
+            });
+            continue;
+        }
         let lane_key = (c.listener.clone(), is_udp(&c.transport), is_v6(&c.host));
         match lanes.iter_mut().find(|(k, _)| *k == lane_key) {
             Some(lane) => lane.1.push(c),
@@ -751,7 +822,7 @@ async fn run_all(
     }
     // IPv4 and IPv6 are compared on speed too: the best of each that got through is
     // measured, even past the first few.
-    for path in ["public", "ipv6"] {
+    for path in ["public", "ipv6", "wireguard"] {
         if !picked.iter().any(|p| p.path == path) {
             if let Some(c) = ranked.iter().find(|c| c.path == path) {
                 picked.push((*c).clone());
@@ -798,7 +869,7 @@ async fn run_all(
             &ask.profile,
             port,
             SPEED_PING,
-            SPEED_SECONDS,
+            speed_seconds(ask.quick),
         )
         .await;
         hub.bench.candidate(id, &c.key, |x| {
@@ -842,7 +913,8 @@ async fn measure(
     }
     // Over IPv6 the listener takes the address it is dialed at: every IPv4 address is
     // another listener's, on the same port.
-    let bind = (is_v6(&c.host) || c.path == "gre").then(|| c.host.clone());
+    let bind =
+        (is_v6(&c.host) || matches!(c.path.as_str(), "gre" | "wireguard")).then(|| c.host.clone());
     let listening: BenchListening = match hub
         .ask_as_within(
             &c.listener,
@@ -867,8 +939,20 @@ async fn measure(
             failed(listening.error.unwrap_or_else(|| "failed".into())),
         );
     }
-    if c.path == "gre" && listening.bound.as_deref() != Some(c.host.as_str()) {
-        return (None, failed("gre_bind".into()));
+    if matches!(c.path.as_str(), "gre" | "wireguard")
+        && listening.bound.as_deref() != Some(c.host.as_str())
+    {
+        return (
+            None,
+            failed(
+                if c.path == "wireguard" {
+                    "wireguard_route"
+                } else {
+                    "gre_bind"
+                }
+                .into(),
+            ),
+        );
     }
     if bind.is_some() && listening.bound.is_none() {
         // An agent from before IPv6 was measured listened on IPv4 only.
@@ -1092,6 +1176,7 @@ mod tests {
             entry: "a".into(),
             exit: "b".into(),
             profile: profile.into(),
+            quick: false,
             state: "done".into(),
             started: 0,
             finished: None,
@@ -1100,6 +1185,44 @@ mod tests {
             error: None,
             ipv6: None,
         }
+    }
+
+    #[test]
+    fn wireguard_candidate_uses_the_acceptor_private_address_in_each_direction() {
+        let hub = Hub::new(
+            crate::db::Db::in_memory().unwrap(),
+            std::env::temp_dir().join("sortun-none"),
+        );
+        let ask: Ask = serde_json::from_value(serde_json::json!({
+            "entry": "aaa", "exit": "bbb", "wireguard": {"entry": "10.0.0.1", "exit": "10.0.0.2"}
+        }))
+        .unwrap();
+        assert!(ask.wireguard.as_ref().unwrap().valid());
+        let (rows, _) = candidates(&hub, &[], &ask).unwrap();
+        let wg: Vec<_> = rows.iter().filter(|c| c.path == "wireguard").collect();
+        assert_eq!(wg.len(), 2);
+        assert!(wg
+            .iter()
+            .any(|c| c.mode == "reverse" && c.host == "10.0.0.1" && c.listener == "aaa"));
+        assert!(wg
+            .iter()
+            .any(|c| c.mode == "direct" && c.host == "10.0.0.2" && c.listener == "bbb"));
+        let invalid: WireguardPair =
+            serde_json::from_value(serde_json::json!({"entry":"203.0.113.1", "exit":"10.0.0.2"}))
+                .unwrap();
+        assert!(!invalid.valid());
+    }
+
+    #[test]
+    fn old_requests_use_full_windows_and_explicit_quick_halves_them() {
+        let full: Ask = serde_json::from_str(r#"{"entry":"a","exit":"b"}"#).unwrap();
+        let quick: Ask = serde_json::from_str(r#"{"entry":"a","exit":"b","quick":true}"#).unwrap();
+        assert_eq!(speed_seconds(full.quick), 2);
+        assert_eq!(speed_seconds(quick.quick), 1);
+
+        let mut old_result = serde_json::to_value(bench("gaming", Vec::new())).unwrap();
+        old_result.as_object_mut().unwrap().remove("quick");
+        assert!(!serde_json::from_value::<Bench>(old_result).unwrap().quick);
     }
 
     #[test]
@@ -1117,6 +1240,8 @@ mod tests {
             modes: vec!["direct".into()],
             sni: None,
             external_engines: false,
+            wireguard: None,
+            quick: false,
             hosts: HashMap::from([(b.clone(), "192.0.2.2".to_owned())]),
             hosts6: HashMap::new(),
         };
@@ -1166,6 +1291,8 @@ mod tests {
             modes: vec!["direct".into()],
             sni: None,
             external_engines,
+            wireguard: None,
+            quick: false,
             hosts: HashMap::from([("b".into(), "192.0.2.2".into())]),
             hosts6: HashMap::new(),
         };

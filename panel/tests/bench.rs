@@ -73,6 +73,8 @@ async fn two_servers_are_benchmarked_scored_and_the_result_kept() {
         modes: Vec::new(),
         sni: Some("front.example".into()),
         external_engines: !installed.is_empty(),
+        wireguard: None,
+        quick: false,
         hosts: HashMap::from([
             (LOCAL.to_owned(), "127.0.0.1".to_owned()),
             (remote.clone(), "127.0.0.1".to_owned()),
@@ -104,6 +106,7 @@ async fn two_servers_are_benchmarked_scored_and_the_result_kept() {
     let done = ended(&hub, &id).await;
     let took = started.elapsed();
     assert_eq!(done.state, "done", "{done:#?}");
+    assert!(!done.quick);
     assert!(took < Duration::from_secs(45), "it took {took:?}");
 
     // Every transport, both directions; on one machine all of them get through.
@@ -176,6 +179,18 @@ async fn two_servers_are_benchmarked_scored_and_the_result_kept() {
     let kept = bench::last(&hub, LOCAL, &remote).unwrap().expect("kept");
     assert_eq!(kept.best, done.best);
     assert!(bench::last(&hub, &remote, LOCAL).unwrap().is_none());
+
+    // The quick path still requires real, successful throughput measurements both ways.
+    let mut quick = ask("gaming");
+    quick.quick = true;
+    let id = bench::start(&hub, quick).unwrap();
+    let done = ended(&hub, &id).await;
+    assert_eq!(done.state, "done");
+    assert!(done.quick);
+    assert!(done.candidates.iter().any(|c| c.state == "ok"
+        && c.download_mbps.is_some_and(|n| n > 0.0)
+        && c.upload_mbps.is_some_and(|n| n > 0.0)));
+    assert!(bench::last(&hub, LOCAL, &remote).unwrap().unwrap().quick);
 
     // A run that is stopped ends at its next step, with what it had.
     let id = bench::start(&hub, ask("balanced")).unwrap();

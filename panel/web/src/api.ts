@@ -159,7 +159,7 @@ export interface BenchCandidate {
   /** The core transport: tcpmux, kcp, ws, wss or quic. */
   transport: string;
   /** public, ipv6 (the public IPv6 addresses), or gre (across the private network link between the two servers). */
-  path: "public" | "ipv6" | "gre" | "vxlan";
+  path: "public" | "ipv6" | "gre" | "vxlan" | "wireguard";
   /** The server name a wss candidate sends (none: none, as for an IP address); missing in an older result. */
   sni?: string | null;
   network: string | null;
@@ -181,6 +181,8 @@ export interface BenchCandidate {
 
 /** A benchmark run between two servers. */
 export interface Bench {
+  /** Short throughput window. Absent on older benchmarks. */
+  quick?: boolean;
   id: string;
   entry: string;
   exit: string;
@@ -688,8 +690,8 @@ export const api = {
   events: (limit = 100) => call<{ events: EventRow[] }>("GET", `events?limit=${limit}`),
   logs: (name: string, lines = 200, signal?: AbortSignal) =>
     call<{ lines: LogLine[] }>("GET", `logs?name=${encodeURIComponent(name)}&lines=${lines}`, undefined, signal),
-  benchStart: (entry: string, exit: string, profile: string, port: number, sni?: string, external_engines = false) =>
-    call<{ id: string }>("POST", "bench", { entry, exit, profile, port, external_engines, ...(sni ? { sni } : {}) }),
+  benchStart: (entry: string, exit: string, profile: string, port: number, sni?: string, external_engines = false, quick = false, wireguard?: { entry: string; exit: string }) =>
+    call<{ id: string }>("POST", "bench", { entry, exit, profile, port, external_engines, ...(quick ? { quick } : {}), ...(sni ? { sni } : {}), ...(wireguard ? { wireguard } : {}) }),
   benchState: (id: string) => call<Bench>("GET", `bench?id=${encodeURIComponent(id)}`),
   benchStop: (id: string) => call<object>("POST", "bench/stop", { id }),
   benchLast: (entry: string, exit: string) => call<{ bench: Bench | null }>("GET", `bench/last?entry=${encodeURIComponent(entry)}&exit=${encodeURIComponent(exit)}`),
