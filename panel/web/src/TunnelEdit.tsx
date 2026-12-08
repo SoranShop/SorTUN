@@ -280,11 +280,12 @@ export function TunnelEdit({ tunnel, servers, preset, onBack }: { tunnel: Tunnel
   const [presetDone, setPresetDone] = useState(false);
   useEffect(() => {
     if (!preset || presetDone || !initial || blocked) return;
+    if (preset.mode !== mode) refit(preset.mode === "reverse" ? entry : exit);
     setMode(preset.mode);
     setTransport(preset.transport === "tcpmux" ? "tcp" : preset.transport);
     setMuxOn(true);
     chooseNetwork(preset.network ?? "");
-    if (preset.host && (preset.path === "ipv6" || isV6(dialHost))) setDialHost(preset.host);
+    if (preset.host) setDialHost(preset.host);
     if (preset.sni) setSni(preset.sni);
     setPresetDone(true);
   }, [initial]); // eslint-disable-line react-hooks/exhaustive-deps
