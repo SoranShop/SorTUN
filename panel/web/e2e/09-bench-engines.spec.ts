@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { goTo, signIn } from "./helpers";
 
-test("the web benchmark opts into independent engines, shows GRE, and does not apply engine results", async ({ page }) => {
+test("the web benchmark includes relay results, shows GRE, and applies a working relay", async ({ page }) => {
   const local = {
-    id: "local", name: "Primary lab", hostname: "lab", local: true, online: true, version: "3.2.0-dev",
+    id: "local", name: "Primary lab", hostname: "lab", local: true, online: true, version: "3.3.0",
     arch: "x86_64", addr: "192.0.2.10", seen_secs: null, health: null, tunnels: [],
   };
   await page.route("**/api/servers", (route) => route.fulfill({ json: {
@@ -36,8 +36,7 @@ test("the web benchmark opts into independent engines, shows GRE, and does not a
   await page.locator(".wz-foot .btn-primary").click();
   const wizard = page.getByRole("dialog");
   const engines = wizard.getByRole("checkbox", { name: /Also test GOST/ });
-  await expect(engines).not.toBeChecked();
-  await engines.check();
+  await expect(engines).toBeChecked();
   await wizard.locator(".bench-intro .btn-primary").click();
   const results = wizard.getByRole("region", { name: "External forwarding engines" });
   await expect(results.getByText("GOST v2", { exact: true })).toBeVisible();
@@ -45,6 +44,8 @@ test("the web benchmark opts into independent engines, shows GRE, and does not a
   await expect(results.getByText("GOST v3", { exact: true })).toBeVisible();
   await expect(results.getByText("HAProxy", { exact: true })).toBeVisible();
   await expect(results.getByText("The engine is not installed on the listening server")).toBeVisible();
-  await expect(results.getByRole("button")).toHaveCount(0);
+  await expect(results.getByRole("button")).toHaveCount(2);
+  await results.getByRole("button", { name: /Use this: HAProxy/ }).click();
+  await expect(wizard.getByRole("group", { name: "Transport" }).getByRole("button", { name: "HAProxy", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(wizard.getByRole("region", { name: "GRE link" })).toContainText("KCP");
 });

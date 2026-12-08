@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.3.0 (unreleased)
+
+- GOST v2, GOST v3 and HAProxy are selectable for managed encrypted TCPMux tunnels; Bench uses the same relay supervisor. GRE remains a private-network path and its results can be applied from Bench.
+
 ## 3.2.2 - 2026-12-06
 
 - Build the signed x86_64 package for baseline x86-64, including CPUs without AVX2 or BMI2. The release runs the packaged web panel, tunnel core and agent under a baseline CPU before publishing.

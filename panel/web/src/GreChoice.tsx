@@ -4,7 +4,22 @@ import { useApp } from "./store";
 
 /** The link between two servers in a network, if there is one. */
 export const linkBetween = (links: Link[], network: string, a: string, b: string): Link | undefined =>
-  links.find((l) => l.network === network && [l.a, l.b].sort().join() === [a, b].sort().join());
+  links.find((l) => l.network === network && ((l.a === a && l.b === b) || (l.a === b && l.b === a)));
+
+/** Reuse a link between the two selected servers before offering to provision a new one. */
+export function preferredNetwork(networks: Network[], links: Link[], entry: string, exit: string): string {
+  const existing = networks.filter((n) => linkBetween(links, n.id, entry, exit));
+  return (existing.find((n) => n.kind !== "vxlan") ?? existing[0] ?? networks.find((n) => n.kind !== "vxlan") ?? networks[0])?.id ?? "";
+}
+
+/** Benchmark never provisions a network: say which GRE route is available for this pair. */
+export function GreBenchmarkStatus({ entry, exit, links, networks }: { entry: string; exit: string; links?: Link[]; networks?: Network[] }) {
+  const { t } = useApp();
+  const link = links?.find((l) => l.kind !== "vxlan" && ((l.a === entry && l.b === exit) || (l.a === exit && l.b === entry)));
+  if (!links) return <p className="small muted">{t("bench.gre.available")}</p>;
+  const network = link && networks?.find((n) => n.id === link.network)?.name;
+  return <p className="small muted">{link ? network ? t("bench.gre.readyNamed", { name: network }) : t("bench.gre.ready") : t("bench.gre.missing")}</p>;
+}
 
 /** The link that has `host` as the address of one of its ends: what a tunnel over a private network listens on. */
 export const linkWithAddress = (links: Link[], host: string): Link | undefined => (host ? links.find((l) => l.addr_a === host || l.addr_b === host) : undefined);
@@ -42,7 +57,7 @@ export function GreChoice({
   return (
     <div className="field gre-choice">
       <label className="check">
-        <input type="checkbox" checked={!!value} disabled={networks.length === 0 && !value} onChange={(e) => onChange(e.target.checked ? networks[0]?.id ?? "" : "")} /> {t("wz.gre")}
+        <input type="checkbox" checked={!!value} disabled={networks.length === 0 && !value} onChange={(e) => onChange(e.target.checked ? preferredNetwork(networks, links, entry, exit) : "")} /> {t("wz.gre")}
       </label>
       {networks.length === 0 && !value && <span className="help">{t("wz.greNone")}</span>}
       {value && (

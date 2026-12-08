@@ -262,6 +262,37 @@ async fn a_pair_is_made_edited_stopped_deleted_and_a_failure_leaves_nothing() {
     assert!(files(&local_dir).is_empty(), "{:?}", files(&local_dir));
     assert!(files(&agent_dir).is_empty(), "{:?}", files(&agent_dir));
 
+    if let Ok(engines) = std::env::var("SORTUN_TEST_ENGINES") {
+        for engine in engines.split(',') {
+            for mode in ["direct", "reverse"] {
+                let present = free_port();
+                let mut relay = request(present, listen);
+                relay.name = format!("{engine}-{mode}");
+                relay.transport = engine.into();
+                relay.mode = mode.into();
+                let (a, b) = pair::check(&hub, &relay).await.unwrap();
+                assert!(a.ok && b.ok, "{engine} {mode}: {a:?} {b:?}");
+                let op = pair::create(&hub, relay.clone()).unwrap();
+                let done = finished(&hub, &op).await;
+                assert_eq!(done.state, "done", "{engine} {mode}: {done:?}");
+                assert!(
+                    through(present, b"authenticated managed relay").await,
+                    "{engine} {mode}"
+                );
+                let first = sortun_panel::manage::get(&local_dir, &relay.name).unwrap();
+                let second = sortun_panel::manage::get(&agent_dir, &relay.name).unwrap();
+                assert_eq!(first.transport, engine);
+                assert_eq!(second.transport, engine);
+                let op = pair::delete(&hub, &relay.name).unwrap();
+                let gone = finished(&hub, &op).await;
+                assert_eq!(gone.state, "done", "{engine} {mode}: {gone:?}");
+                assert!(tokio::net::TcpStream::connect(("127.0.0.1", present))
+                    .await
+                    .is_err());
+            }
+        }
+    }
+
     // ---- a tunnel that cannot connect is undone on both sides ----
     let dead = free_port();
     let mut broken = request(free_port(), dead);

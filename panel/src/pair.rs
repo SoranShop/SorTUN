@@ -241,8 +241,13 @@ impl PairRequest {
     /// An error (`old_agent:SERVER:VERSION`, or `old_agent_enc:...` for a cipher,
     /// `old_agent_obfs:...` for sealed QUIC, `old_agent_limits:...` for 2.4's limits and
     /// `old_agent_proxy:...` for PROXY headers) naming the first server that is too old.
+    fn uses_external_relay(&self) -> bool {
+        sortun::external_relay::RelayEngine::from_name(&self.transport).is_some()
+    }
+
     fn require_new_enough(&self, hub: &Hub) -> Result<()> {
-        let anything_new = self.needs_new_servers()
+        let anything_new = self.uses_external_relay()
+            || self.needs_new_servers()
             || self.uses_fast_failover()
             || self.chosen_encryption().is_some()
             || self.sealed()
@@ -263,6 +268,9 @@ impl PairRequest {
 
     /// [`Self::require_new_enough`] for one of the two servers.
     fn require_version(&self, id: &str, version: &str) -> Result<()> {
+        if self.uses_external_relay() && !version_at_least(version, (3, 3, 0)) {
+            bail!("old_agent_external_relay:{id}:{version}");
+        }
         if self.uses_fast_failover() && !version_at_least(version, (3, 2, 0)) {
             bail!("old_agent_fast_failover:{id}:{version}");
         }

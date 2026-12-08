@@ -1,7 +1,14 @@
 import type { MuxSpec } from "./api";
 
 /** The transports a person chooses from. `tcp` with mux on is the core's `tcpmux`; with mux off, plain `tcp`. */
-export const TRANSPORTS = ["auto", "tcp", "ws", "wss", "quic", "kcp"] as const;
+export const TRANSPORTS = ["auto", "tcp", "ws", "wss", "quic", "kcp", "gost-v2", "gost-v3", "haproxy"] as const;
+
+export const RELAY_NAMES: Readonly<Record<string, string>> = { "gost-v2": "GOST v2", "gost-v3": "GOST v3", haproxy: "HAProxy" };
+
+export function supportsManagedRelay(version: string): boolean {
+  const match = version.match(/^v?(\d+)\.(\d+)\.(\d+)(?:[+-]|$)/);
+  return !!match && (+match[1] > 3 || (+match[1] === 3 && +match[2] >= 3));
+}
 
 /** Transports where mux can be turned off (`auto` and `quic` always multiplex). */
 export const MUX_OPTIONAL = ["tcp", "ws", "wss", "kcp"];
@@ -41,5 +48,5 @@ export const hostPort = (host: string, port: number | string) => (host.includes(
 /** The transport as a list shows it: `tcpmux` is just tcp, and an auto tunnel says what it uses now. */
 export function transportLabel(core: string, via?: string | null): string {
   if (core === "auto") return via ? `auto → ${via.replace(/tcpmux/g, "tcp")}` : "auto";
-  return core === "tcpmux" ? "tcp" : core === "tcp" ? "tcp · no mux" : core;
+  return core === "tcpmux" ? "tcp" : core === "tcp" ? "tcp · no mux" : RELAY_NAMES[core] ?? core;
 }

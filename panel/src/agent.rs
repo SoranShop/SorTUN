@@ -399,7 +399,9 @@ impl Agent {
                 let owners = tokio::task::spawn_blocking(manage::ports)
                     .await
                     .unwrap_or_default();
-                to_json(&manage::check(&dir, &owners, &spec))
+                let mut reply = manage::check(&dir, &owners, &spec);
+                manage::check_engine(&spec, &mut reply).await;
+                to_json(&reply)
             }
             Request::TunnelPut { spec } => {
                 let dir = self.config().sortun_dir;

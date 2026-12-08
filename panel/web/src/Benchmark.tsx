@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ApiError, api, isPrivatePath, kindLabel } from "./api";
-import type { Bench, BenchCandidate, ServerInfo } from "./api";
+import type { Bench, BenchCandidate, Link, Network, ServerInfo } from "./api";
+import { GreBenchmarkStatus } from "./GreChoice";
+import { supportsManagedRelay } from "./transport";
 import { useApp } from "./store";
 import { Icon, useAgo } from "./ui";
 
@@ -117,6 +119,8 @@ export function BenchPanel({
   currentLabel,
   isCurrent,
   context,
+  links,
+  networks,
   sni: sniGiven = "",
   onApply,
 }: {
@@ -131,6 +135,8 @@ export function BenchPanel({
   isCurrent?: (c: BenchCandidate) => boolean;
   /** Where it is: the wizard (the current one is what is picked there) or a tunnel's page (what it runs on). */
   context: "wizard" | "tunnel";
+  links?: Link[];
+  networks?: Network[];
   sni?: string;
   onApply: (choice: BenchChoice, c: BenchCandidate) => void;
 }) {
@@ -139,7 +145,7 @@ export function BenchPanel({
   const [bench, setBench] = useState<Bench | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [starting, setStarting] = useState(false);
-  const [external, setExternal] = useState(false);
+  const [external, setExternal] = useState(true);
   const [error, setError] = useState("");
   const [now, setNow] = useState(Date.now());
   const [showMore, setShowMore] = useState(false);
@@ -260,7 +266,7 @@ export function BenchPanel({
         <input type="checkbox" checked={external} disabled={starting || running} onChange={(e) => setExternal(e.target.checked)} />
         {" "}{t("bench.engine.enable")}
       </label>
-      <p className="small muted">{t("bench.gre.available")}</p>
+      <GreBenchmarkStatus entry={entry} exit={exit} links={links} networks={networks} />
     </div>
   );
 
@@ -370,7 +376,7 @@ export function BenchPanel({
   // ---- results ----
   const engines = cands.filter(engineResult);
   const gre = cands.filter((c) => c.path === "gre");
-  const core = cands.filter((c) => !engineResult(c));
+  const core = cands;
   const ok = core.filter((c) => c.state === "ok");
   const ranked = core.filter((c) => c.score != null).sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
   const best = ranked[0];
@@ -436,7 +442,9 @@ export function BenchPanel({
   const note = notes[0];
 
   const applyButton = (c: BenchCandidate, quiet: boolean) =>
-    engineResult(c) ? null : isCurrent?.(c) ? (
+    engineResult(c) && ![entry, exit].every((id) =>
+      supportsManagedRelay(servers.find((s) => s.id === id)?.version ?? "")
+    ) ? <span className="small muted">{t("bench.engine.upgrade")}</span> : isCurrent?.(c) ? (
       <span className="bench-is-now">
         <Icon name="check" size={16} />
         {currentLabel}
@@ -640,6 +648,7 @@ export function BenchPanel({
                       ? t("bench.engine.result", { ms: c.latency ? num(c.latency.p50_ms, 1) : "—", down: mbps(c.download_mbps), up: mbps(c.upload_mbps) })
                       : t("bench.st.skip")}
                 </span>
+                {c.state === "ok" && applyButton(c, true)}
               </li>
             ))}
           </ul>

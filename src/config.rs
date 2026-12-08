@@ -177,6 +177,8 @@ pub struct Config {
 pub struct TunnelConfig {
     #[serde(default)]
     pub transport: TransportKind,
+    /// Optional TCP forwarding engine on the accepting server. Both sides retain the label.
+    pub relay: Option<crate::external_relay::RelayEngine>,
     /// Address to listen on for tunnel connections (entry in reverse mode, exit in direct mode).
     pub listen: Option<String>,
     /// Address of the other side (exit in reverse mode, entry in direct mode).
@@ -933,6 +935,13 @@ impl Config {
         )
     }
 
+    /// The panel presents a managed relay with its own name while the wire stays TCPMux.
+    pub fn transport_label(&self) -> &'static str {
+        self.tunnel
+            .relay
+            .map_or(self.tunnel.transport.name(), |relay| relay.as_str())
+    }
+
     pub fn tuning(&self) -> Tuning {
         let mut tuning = Tuning::for_profile(self.profile).apply(&self.tuning);
         let mux = self.mux();
@@ -1030,6 +1039,25 @@ impl Config {
                 "transport = \"{feature}\" is not in this build (built without the \
                  `{feature}` cargo feature)"
             );
+        }
+        if self.tunnel.relay.is_some() {
+            if self.tunnel.transport != TransportKind::Tcpmux
+                || self.tunnel.mux.enabled == Some(false)
+                || self.tunnel.encryption == Encryption::None
+            {
+                bail!("external relay requires encrypted TCPMux");
+            }
+            if self.is_acceptor() {
+                let address = self
+                    .tunnel
+                    .listen
+                    .as_deref()
+                    .and_then(|addr| addr.parse::<std::net::SocketAddr>().ok())
+                    .filter(|addr| addr.port() != 0 && !addr.ip().is_multicast());
+                if address.is_none() {
+                    bail!("external relay requires a numeric tunnel.listen address and a nonzero port");
+                }
+            }
         }
         if self.tunnel.token.trim().len() < 16 {
             bail!("tunnel.token must be at least 16 characters (generate one with `sortun token`)");

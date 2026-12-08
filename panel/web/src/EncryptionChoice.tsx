@@ -1,15 +1,16 @@
 import { useApp } from "./store";
 import { Icon } from "./ui";
 import { Choice } from "./Choice";
+import { RELAY_NAMES } from "./transport";
 
 export const CIPHERS = ["auto", "aes-256-gcm", "chacha20-poly1305", "none"] as const;
 export type Cipher = (typeof CIPHERS)[number];
 
 /** The cipher to send: nothing for `auto`, and nothing for QUIC (always TLS 1.3). */
-export const cipherOf = (value: string, transport: string): string | undefined => (value === "auto" || transport === "quic" ? undefined : value);
+export const cipherOf = (value: string, transport: string): string | undefined => (value === "auto" || transport === "quic" || (value === "none" && RELAY_NAMES[transport]) ? undefined : value);
 
 /** Whether the choice may go on: no encryption has to be confirmed. */
-export const cipherReady = (value: string, transport: string, ack: boolean) => transport === "quic" || value !== "none" || ack;
+export const cipherReady = (value: string, transport: string, ack: boolean) => transport === "quic" || !!RELAY_NAMES[transport] || value !== "none" || ack;
 
 /** The cipher of a tunnel: the recommended automatic choice, AES, ChaCha, or none (with a warning and a confirmation). */
 export function EncryptionChoice({
@@ -34,21 +35,23 @@ export function EncryptionChoice({
       </div>
     );
   }
+  const managedRelay = !!RELAY_NAMES[transport];
+  const selected = managedRelay && value === "none" ? "auto" : value;
   return (
     <Choice
       label={t("enc.title")}
-      value={value as Cipher}
-      options={CIPHERS.map((c) => [c, t(`enc.${c}`)])}
+      value={selected as Cipher}
+      options={CIPHERS.filter((c) => !managedRelay || c !== "none").map((c) => [c, t(`enc.${c}`)])}
       onChange={onChange}
-      risky={value === "none"}
+      risky={selected === "none"}
       hint={
         <>
-          {t(`enc.${value}.d`)}
-          {transport === "wss" && value !== "none" && ` ${t("enc.tls")}`}
+          {t(`enc.${selected}.d`)}
+          {transport === "wss" && selected !== "none" && ` ${t("enc.tls")}`}
         </>
       }
     >
-      {value === "none" && (
+      {selected === "none" && (
         <div className="enc-warn" role="alert">
           <Icon name="alert" size={18} />
           <div>

@@ -51,7 +51,12 @@ pub fn render(spec: &Spec, token: &str, cert_files: Option<(&Path, &Path)>) -> R
         root.insert("profile".into(), text(profile));
     }
     let mut tunnel = Table::new();
-    tunnel.insert("transport".into(), text(&spec.transport));
+    if let Some(engine) = sortun::external_relay::RelayEngine::from_name(&spec.transport) {
+        tunnel.insert("transport".into(), text("tcpmux"));
+        tunnel.insert("relay".into(), text(engine.as_str()));
+    } else {
+        tunnel.insert("transport".into(), text(&spec.transport));
+    }
     if let Some(cipher) = spec.encryption.as_deref().filter(|c| *c != "auto") {
         tunnel.insert("encryption".into(), text(cipher));
     }
@@ -358,6 +363,18 @@ pub fn check(dir: &Path, owners: &[PortOwner], spec: &Spec) -> CheckReply {
     }
 }
 
+/// The process preflight only runs on the acceptor, before create/edit may write configs.
+pub async fn check_engine(spec: &Spec, reply: &mut CheckReply) {
+    if reply.ok && is_acceptor(spec) {
+        if let Some(engine) = sortun::external_relay::RelayEngine::from_name(&spec.transport) {
+            if let Err(e) = sortun::external_relay::check_engine(engine).await {
+                reply.ok = false;
+                reply.error = Some(format!("{e:#}"));
+            }
+        }
+    }
+}
+
 /// Writes the config (0600), keeping the previous file as `NAME.toml.bak`. A listening wss
 /// side gets a self-signed certificate made for it (once); its pin comes back, for the
 /// dialing side.
@@ -414,7 +431,7 @@ pub fn get(dir: &Path, name: &str) -> Result<Spec> {
         name: name.to_owned(),
         role: role_name(c.role).to_owned(),
         mode: mode_name(c.mode).to_owned(),
-        transport: c.tunnel.transport.name().to_owned(),
+        transport: c.transport_label().to_owned(),
         profile: Some(c.profile.name().to_owned()),
         listen: c.tunnel.listen.clone(),
         remote: c.tunnel.remote.clone(),
