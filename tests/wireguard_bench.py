@@ -75,7 +75,7 @@ with (base / "stack.log").open("w") as log:
 
         start([bin_path, "serve", "-c", str(cfg)])
         csrf = eventually(lambda: request("api/link", {"token": token})["csrf"])
-        code = request("api/servers/join-code", {"name": "WireGuard lab", "host": "192.0.2.1", "transport": "tcpmux"})["code"]
+        code = request("api/servers/join-code", {"name": "wireguard-lab", "host": "192.0.2.1", "transport": "tcpmux"})["code"]
         run([*remote, "agent", "-c", str(agent), "--join", code, "--no-run"])
         settings(agent, sortun_dir=str(base / "agent-tunnels"), services="process")
         start([*remote, "agent", "-c", str(agent)])
