@@ -51,9 +51,10 @@ pub async fn check_engine(engine: RelayEngine) -> Result<()> {
             super::relay_gost::command(engine, front, back, dir.path()).await?;
         }
         RelayEngine::HAProxy => {
+            let program = super::relay_bundle::program(engine, dir.path())?;
             let output = tokio::time::timeout(
                 Duration::from_secs(2),
-                tokio::process::Command::new(engine.as_str())
+                tokio::process::Command::new(program)
                     .current_dir(dir.path())
                     .stdin(Stdio::null())
                     .kill_on_drop(true)
@@ -75,6 +76,47 @@ pub async fn check_engine(engine: RelayEngine) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Release gate: send authenticated SorTUN test traffic through a real local relay.
+pub async fn smoke_test(engine: RelayEngine) -> Result<()> {
+    use crate::{bench, config::TransportKind};
+
+    let mut random = [0u8; 24];
+    getrandom::fill(&mut random).map_err(|e| anyhow!("{e}"))?;
+    let token: String = random.iter().map(|b| format!("{b:02x}")).collect();
+    let kind = TransportKind::Tcpmux;
+    let profile = "balanced";
+    let backend = bench::listen("127.0.0.1:0", &token, kind, profile, None).await?;
+    let front = TcpListener::bind("127.0.0.1:0").await?;
+    let front_addr = front.local_addr()?.to_string();
+    let relay = Relay::start(engine, front, backend.local_addr()?).await?;
+    let test = async {
+        let (session, _) = bench::dial(
+            &front_addr,
+            &token,
+            kind,
+            profile,
+            None,
+            Duration::from_secs(5),
+        )
+        .await?;
+        let stats = bench::probe(&session, Duration::from_millis(350)).await?;
+        session.close();
+        if stats.received == 0 {
+            bail!("relay carried no authenticated round trips");
+        }
+        Ok(())
+    };
+    tokio::select! {
+        outcome = test => outcome,
+        outcome = relay.run(4) => outcome,
+        outcome = bench::answer(backend, Duration::from_secs(8)) => {
+            outcome?;
+            bail!("bench acceptor ended before the probe");
+        }
+        _ = tokio::time::sleep(Duration::from_secs(12)) => bail!("relay check ran out of time"),
+    }
 }
 
 /// The core owns the public listener. The external process knows only two loopback

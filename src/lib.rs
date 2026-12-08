@@ -21,6 +21,7 @@ pub mod external_relay;
 mod failover;
 mod limit;
 mod relay;
+mod relay_bundle;
 mod relay_gost;
 mod relay_haproxy;
 pub mod speedtest;

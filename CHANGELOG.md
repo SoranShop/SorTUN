@@ -1,6 +1,10 @@
 # Changelog
 
-## 3.3.0 (unreleased)
+## 3.3.1 (unreleased)
+
+- Official signed Linux builds include GOST v2, GOST v3 and HAProxy. Update the panel and its agents from the web panel and run Bench without manually installing engines by SSH. The embedded relays are used only when requested, not installed as system-wide services.
+
+## 3.3.0 - 2026-12-08
 
 - GOST v2, GOST v3 and HAProxy are selectable for managed encrypted TCPMux tunnels; Bench uses the same relay supervisor. GRE remains a private-network path and its results can be applied from Bench.
 

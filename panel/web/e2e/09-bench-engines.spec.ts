@@ -43,7 +43,7 @@ test("the web benchmark includes relay results, shows GRE, and applies a working
   expect(external).toBe(true);
   await expect(results.getByText("GOST v3", { exact: true })).toBeVisible();
   await expect(results.getByText("HAProxy", { exact: true })).toBeVisible();
-  await expect(results.getByText("The engine is not installed on the listening server")).toBeVisible();
+  await expect(results.getByText("Engine unavailable on the listening server. Update that server from Updates.")).toBeVisible();
   await expect(results.getByRole("button")).toHaveCount(2);
   await results.getByRole("button", { name: /Use this: HAProxy/ }).click();
   await expect(wizard.getByRole("group", { name: "Transport" }).getByRole("button", { name: "HAProxy", exact: true })).toHaveAttribute("aria-pressed", "true");

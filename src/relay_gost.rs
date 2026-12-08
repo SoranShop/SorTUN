@@ -47,9 +47,10 @@ pub(super) async fn command(
     };
     let arg = listen_arg(frontend, backend)?;
     let executable = engine.as_str();
+    let program = super::relay_bundle::program(engine, directory)?;
     let output = tokio::time::timeout(
         Duration::from_secs(2),
-        Command::new(executable)
+        Command::new(&program)
             .current_dir(directory)
             .kill_on_drop(true)
             .stdin(Stdio::null())
@@ -69,7 +70,7 @@ pub(super) async fn command(
     {
         bail!("engine_version:{executable}");
     }
-    let mut command = Command::new(executable);
+    let mut command = Command::new(&program);
     command
         .current_dir(directory)
         .kill_on_drop(true)
