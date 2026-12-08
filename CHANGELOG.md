@@ -1,6 +1,10 @@
 # Changelog
 
-## 3.3.1 (unreleased)
+## 3.3.2 (unreleased)
+
+- Bench can now test and preselect the fastest route among successful completed download/upload measurements, including compatible bundled relays. Review and save the proposed settings yourself. The existing connection-failover Auto mode is unchanged.
+
+## 3.3.1 - 2026-12-08
 
 - Official signed Linux builds include GOST v2, GOST v3 and HAProxy. Update the panel and its agents from the web panel and run Bench without manually installing engines by SSH. The embedded relays are used only when requested, not installed as system-wide services.
 

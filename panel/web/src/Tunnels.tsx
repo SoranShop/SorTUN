@@ -655,6 +655,7 @@ function TunnelPage({
               applyLabel={t("bench.useTunnel")}
               currentLabel={t("bench.currentTunnel")}
               context="tunnel"
+              autoActive={tab === "tools"}
               links={networksLoaded ? links : undefined}
               networks={networks}
               sni={tunnelSni}

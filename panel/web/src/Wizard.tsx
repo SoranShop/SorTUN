@@ -158,7 +158,7 @@ export function Wizard({ servers, onClose }: { servers: ServerInfo[]; onClose: (
     setTransport(c.transport === "tcpmux" ? "tcp" : c.transport);
     setMuxOn(true);
     setNetId(c.network ?? "");
-    if (c.host && (c.path === "ipv6" || isV6(dialHost))) {
+    if (c.host) {
       setDialHost(c.host);
       setDialTouched(true);
     }

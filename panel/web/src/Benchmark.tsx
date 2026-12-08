@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { ApiError, api, isPrivatePath, kindLabel } from "./api";
 import type { Bench, BenchCandidate, Link, Network, ServerInfo } from "./api";
 import { GreBenchmarkStatus } from "./GreChoice";
-import { supportsManagedRelay } from "./transport";
+import { supportsManagedRelay, TRANSPORTS } from "./transport";
 import { useApp } from "./store";
 import { Icon, useAgo } from "./ui";
 
@@ -109,21 +109,7 @@ function PathTags({ c }: { c: BenchCandidate }) {
  * with `onApply`. `isCurrent` marks the one the tunnel (or the wizard) has now. `sni` is a server name to try
  * wss with too (the tunnel's own); it can be typed before a run.
  */
-export function BenchPanel({
-  entry,
-  exit,
-  profile,
-  port,
-  servers,
-  applyLabel,
-  currentLabel,
-  isCurrent,
-  context,
-  links,
-  networks,
-  sni: sniGiven = "",
-  onApply,
-}: {
+type BenchProps = {
   entry: string;
   exit: string;
   profile: string;
@@ -139,7 +125,30 @@ export function BenchPanel({
   networks?: Network[];
   sni?: string;
   onApply: (choice: BenchChoice, c: BenchCandidate) => void;
-}) {
+  autoActive?: boolean;
+};
+
+export function BenchPanel(props: BenchProps) {
+  // A run never selects for a different pair, profile or port.
+  return <BenchRun key={JSON.stringify([props.entry, props.exit, props.profile, props.port])} {...props} />;
+}
+
+function BenchRun({
+  entry,
+  exit,
+  profile,
+  port,
+  servers,
+  applyLabel,
+  currentLabel,
+  isCurrent,
+  context,
+  links,
+  networks,
+  sni: sniGiven = "",
+  onApply,
+  autoActive = true,
+}: BenchProps) {
   const { t, num, digitsOf } = useApp();
   const ago = useAgo();
   const [bench, setBench] = useState<Bench | null>(null);
@@ -155,7 +164,20 @@ export function BenchPanel({
   const names = new Map(servers.map((s) => [s.id, s.name]));
   const name = (id: string) => names.get(id) ?? id;
   const running = !!bench && (bench.state === "probe" || bench.state === "speed");
-  const runId = useRef<string | null>(null);
+  const autoRun = useRef<string | null>(null);
+  const mounted = useRef(false);
+  const startingRef = useRef(false);
+  const [autoNote, setAutoNote] = useState<{ key: string; name?: string } | null>(null);
+  const canUse = (c: BenchCandidate) => !engineResult(c) || [entry, exit].every((id) =>
+    supportsManagedRelay(servers.find((s) => s.id === id)?.version ?? "")
+  );
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  useEffect(() => {
+    if (!autoActive) autoRun.current = null;
+  }, [autoActive]);
   const uid = useId();
   const sniBad = sni.trim() !== "" && !SNI.test(sni.trim());
 
@@ -183,41 +205,75 @@ export function BenchPanel({
   useEffect(() => {
     if (!running || !bench) return;
     const id = bench.id;
-    runId.current = id;
+    let alive = true;
+    let inFlight = false;
     const poll = setInterval(() => {
+      if (inFlight) return;
+      inFlight = true;
       void api
         .benchState(id)
-        .then((b) => runId.current === id && setBench(b))
-        .catch(() => {});
+        .then((b) => { if (alive && b.id === id) setBench(b); })
+        .catch(() => {})
+        .finally(() => { inFlight = false; });
     }, 400);
     const clock = setInterval(() => setNow(Date.now()), 250);
     return () => {
+      alive = false;
       clearInterval(poll);
       clearInterval(clock);
     };
   }, [running, bench?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const start = async () => {
-    if (sniBad) return;
+  // Only a freshly started, opt-in run can fill the form. It never saves a tunnel.
+  useEffect(() => {
+    if (!bench || running || autoRun.current !== bench.id) return;
+    autoRun.current = null;
+    if (!autoActive || bench.state !== "done" || bench.entry !== entry || bench.exit !== exit || bench.profile !== profile) return;
+    const fastest = bench.candidates
+      .filter((c) => c.state === "ok" && !c.error && canUse(c)
+        && TRANSPORTS.some((kind) => kind === (c.transport === "tcpmux" ? "tcp" : c.transport))
+        && c.transport !== "auto"
+        && c.download_mbps != null && Number.isFinite(c.download_mbps) && c.download_mbps > 0
+        && c.upload_mbps != null && Number.isFinite(c.upload_mbps) && c.upload_mbps > 0)
+      .sort((a, b) => (speedOf(b)! - speedOf(a)!) || ((b.score ?? -1) - (a.score ?? -1)) || a.key.localeCompare(b.key))[0];
+    if (!fastest) {
+      setAutoNote({ key: "bench.auto.none" });
+      return;
+    }
+    setAutoNote({ key: "bench.auto.chosen", name: benchLabel(fastest.transport) });
+    onApply(choiceOf(fastest), fastest);
+  }); // Selection consumes a run once, and uses the latest form and server versions.
+
+  const start = async (auto = false) => {
+    if (sniBad || startingRef.current || running) return;
+    startingRef.current = true;
+    autoRun.current = null;
+    setAutoNote(null);
     setError("");
     setStarting(true);
     setShowMore(false);
     setShowDetails(false);
     try {
       const { id } = await api.benchStart(entry, exit, profile, port, sni.trim() || undefined, external);
+      const result = await api.benchState(id);
+      if (!mounted.current || result.id !== id) return;
+      if (auto) autoRun.current = id;
       setNow(Date.now());
-      setBench(await api.benchState(id));
+      setBench(result);
     } catch (e) {
+      if (!mounted.current) return;
       const code = e instanceof ApiError ? e.code : String(e);
       if (code.startsWith("offline:")) setError(t("bench.err.serverOff", { name: name(code.split(":")[1]) }));
       else if (code === "busy") setError(t("bench.err.running"));
       else setError(t("bench.err.start", { why: code }));
     } finally {
-      setStarting(false);
+      startingRef.current = false;
+      if (mounted.current) setStarting(false);
     }
   };
 
   const stop = () => {
+    autoRun.current = null;
     if (bench) void api.benchStop(bench.id).catch(() => {});
   };
 
@@ -227,6 +283,17 @@ export function BenchPanel({
       <Icon name={primary ? "gauge" : "refresh"} size={18} />
       {starting ? t("bench.starting") : label}
     </button>
+  );
+
+  const autoButton = (
+    <div className="bench-foot">
+      <button className="btn btn-ghost btn-sm" type="button" disabled={starting || sniBad}
+        onClick={() => void start(true)}>
+        <Icon name="gauge" size={18} />
+        {t("bench.auto.run")}
+      </button>
+      <span className="small muted">{t("bench.auto.hint")}</span>
+    </div>
   );
 
   // The server name to try wss with: a quiet link, the field once it is opened.
@@ -292,6 +359,7 @@ export function BenchPanel({
           </div>
           {startButton(t("bench.run"), true)}
         </div>
+        {autoButton}
         {sniField}
         {enginesField}
         {errorLine}
@@ -442,9 +510,7 @@ export function BenchPanel({
   const note = notes[0];
 
   const applyButton = (c: BenchCandidate, quiet: boolean) =>
-    engineResult(c) && ![entry, exit].every((id) =>
-      supportsManagedRelay(servers.find((s) => s.id === id)?.version ?? "")
-    ) ? <span className="small muted">{t("bench.engine.upgrade")}</span> : isCurrent?.(c) ? (
+    !canUse(c) ? <span className="small muted">{t("bench.engine.upgrade")}</span> : isCurrent?.(c) ? (
       <span className="bench-is-now">
         <Icon name="check" size={16} />
         {currentLabel}
@@ -466,6 +532,7 @@ export function BenchPanel({
 
   return (
     <div className="bench">
+      {autoNote && <p className="bench-note" role="status">{t(autoNote.key, autoNote.name ? { name: autoNote.name } : undefined)}</p>}
       {note && (
         <p className={`bench-note ${note.kind}`} role={note.kind === "err" ? "alert" : undefined}>
           <Icon name={note.icon} size={16} />
@@ -610,6 +677,7 @@ export function BenchPanel({
         </span>
         {startButton(t("bench.again"), false)}
       </div>
+      {autoButton}
 
       {gre.length > 0 && (
         <section className="bench-rest" aria-label={t("bench.gre.title")}>
