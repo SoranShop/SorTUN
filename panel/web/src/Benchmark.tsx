@@ -14,7 +14,7 @@ export interface BenchChoice {
   transport: string;
   mode: "reverse" | "direct";
   network: string | null;
-  path: "public" | "ipv6" | "gre" | "vxlan";
+  path: BenchCandidate["path"];
   host: string | null;
   /** The server name a wss result was measured with. */
   sni: string | null;
@@ -39,6 +39,11 @@ const LABELS: Record<string, string> = {
 const EXTERNAL = new Set(["gost-v2", "gost-v3", "haproxy"]);
 const engineResult = (c: BenchCandidate) => EXTERNAL.has(c.transport);
 /** A transport as the benchmark shows it. */
+const privateV4 = (value: string) => {
+  const p = value.trim().split(".");
+  if (p.length !== 4 || p.some((n) => !/^(0|[1-9][0-9]{0,2})$/.test(n) || +n > 255)) return false;
+  return p[0] === "10" || (p[0] === "172" && +p[1] >= 16 && +p[1] <= 31) || (p[0] === "192" && p[1] === "168");
+};
 export const benchLabel = (transport: string) => LABELS[transport] ?? transport.toUpperCase();
 
 /** A server name a wss test can send: a domain. */
@@ -59,6 +64,7 @@ function reason(t: T, error: string | null, names: Map<string, string>): string 
   if (e.startsWith("engine_missing:")) return t("bench.engine.missing");
   if (e.startsWith("engine_start:")) return t("bench.engine.failed");
   if (e.startsWith("engine_version:")) return t("bench.engine.version");
+  if (e === "wireguard_route") return t("bench.wg.route");
   if (e === "gre_bind") return t("bench.gre.bind");
   if (e.startsWith("no_address:")) return t("bench.err.noAddr", { name: names.get(e.split(":")[1]) ?? e.split(":")[1] });
   if (e === "busy") return t("bench.err.agentBusy");
@@ -93,6 +99,7 @@ function PathTags({ c }: { c: BenchCandidate }) {
   return (
     <>
       {c.path === "ipv6" && <span className="tag via">IPv6</span>}
+      {c.path === "wireguard" && <span className="tag via">WireGuard</span>}
       {isPrivatePath(c.path) && <span className="tag via">{kindLabel(c.path === "vxlan" ? "vxlan" : "gre")}</span>}
       {c.sni && (
         <span className="tag via" title={c.sni}>
@@ -155,6 +162,10 @@ function BenchRun({
   const [loaded, setLoaded] = useState(false);
   const [starting, setStarting] = useState(false);
   const [external, setExternal] = useState(true);
+  const [wgOpen, setWgOpen] = useState(false);
+  const [wgEntry, setWgEntry] = useState("");
+  const [wgExit, setWgExit] = useState("");
+  const wgBad = wgOpen && (!privateV4(wgEntry) || !privateV4(wgExit) || wgEntry.trim() === wgExit.trim());
   const [error, setError] = useState("");
   const [now, setNow] = useState(Date.now());
   const [showMore, setShowMore] = useState(false);
@@ -245,7 +256,7 @@ function BenchRun({
   }); // Selection consumes a run once, and uses the latest form and server versions.
 
   const start = async (auto = false) => {
-    if (sniBad || startingRef.current || running) return;
+    if (sniBad || wgBad || startingRef.current || running) return;
     startingRef.current = true;
     autoRun.current = null;
     setAutoNote(null);
@@ -254,7 +265,7 @@ function BenchRun({
     setShowMore(false);
     setShowDetails(false);
     try {
-      const { id } = await api.benchStart(entry, exit, profile, port, sni.trim() || undefined, external);
+      const { id } = await api.benchStart(entry, exit, profile, port, sni.trim() || undefined, external, auto, wgOpen ? { entry: wgEntry.trim(), exit: wgExit.trim() } : undefined);
       const result = await api.benchState(id);
       if (!mounted.current || result.id !== id) return;
       if (auto) autoRun.current = id;
@@ -278,7 +289,7 @@ function BenchRun({
   };
 
   const startButton = (label: string, primary: boolean) => (
-    <button className={`btn btn-sm ${primary ? "btn-primary" : "btn-ghost"}`} type="button" disabled={starting} onClick={() => void start()}>
+    <button className={`btn btn-sm ${primary ? "btn-primary" : "btn-ghost"}`} type="button" disabled={starting || sniBad || wgBad} onClick={() => void start()}>
       {primary && <span className="shine" />}
       <Icon name={primary ? "gauge" : "refresh"} size={18} />
       {starting ? t("bench.starting") : label}
@@ -287,7 +298,7 @@ function BenchRun({
 
   const autoButton = (
     <div className="bench-foot">
-      <button className="btn btn-ghost btn-sm" type="button" disabled={starting || sniBad}
+      <button className="btn btn-ghost btn-sm" type="button" disabled={starting || sniBad || wgBad}
         onClick={() => void start(true)}>
         <Icon name="gauge" size={18} />
         {t("bench.auto.run")}
@@ -327,6 +338,26 @@ function BenchRun({
     </div>
   );
 
+  const wireguardField = (
+    <div className="bench-sni">
+      <label className="small" htmlFor={`${uid}-wg`}>
+        <input id={`${uid}-wg`} type="checkbox" checked={wgOpen} disabled={starting || running}
+          onChange={(e) => setWgOpen(e.target.checked)} /> {t("bench.wg.toggle")}
+      </label>
+      {wgOpen && <>
+        <div className="grid-2">
+          <label className="field">{t("bench.wg.address", { name: name(entry) })}
+            <input className="text mono" dir="ltr" value={wgEntry} onChange={(e) => setWgEntry(e.target.value)} disabled={starting || running} />
+          </label>
+          <label className="field">{t("bench.wg.address", { name: name(exit) })}
+            <input className="text mono" dir="ltr" value={wgExit} onChange={(e) => setWgExit(e.target.value)} disabled={starting || running} />
+          </label>
+        </div>
+        <p className="small muted">{t(wgBad ? "bench.wg.bad" : "bench.wg.hint")}</p>
+      </>}
+    </div>
+  );
+
   const enginesField = (
     <div className="bench-sni">
       <label className="small">
@@ -362,6 +393,7 @@ function BenchRun({
         {autoButton}
         {sniField}
         {enginesField}
+        {wireguardField}
         {errorLine}
       </div>
     );
@@ -399,7 +431,7 @@ function BenchRun({
           {bench.state === "probe" && <span className="small muted num">{t("bench.count", { n: num(probed), all: num(cands.length) })}</span>}
           <span className="grow" />
           <span className="bench-left num" aria-hidden="true">
-            {t("bench.left", { n: num(Math.ceil(left)) })}
+            {bench.quick ? t("bench.quick.running") : t("bench.left", { n: num(Math.ceil(left)) })}
           </span>
           <button className="btn btn-ghost btn-sm" type="button" onClick={stop}>
             <Icon name="pause" size={16} />
@@ -484,7 +516,7 @@ function BenchRun({
   // A direction where nothing got through says which server takes no connections.
   const blockedMode = modes.length === 2 ? modes.find((m) => ok.length > 0 && !ok.some((c) => c.mode === m)) : undefined;
   const better = best && current && current.key !== best.key && (best.score ?? 0) - (current.score ?? 0) >= 8 ? current : undefined;
-  const betterThanNone = best && isCurrent && !current && !ok.some(isCurrent);
+  const betterThanNone = best && isCurrent && isCurrentTransport && !current && !ok.some(isCurrent);
   const missing6 = bench.ipv6?.startsWith("missing:") ? bench.ipv6.slice("missing:".length) : null;
 
   // One note at most, the one that matters most.
@@ -510,7 +542,7 @@ function BenchRun({
   const note = notes[0];
 
   const applyButton = (c: BenchCandidate, quiet: boolean) =>
-    !canUse(c) ? <span className="small muted">{t("bench.engine.upgrade")}</span> : isCurrent?.(c) ? (
+    !canUse(c) ? <span className="small muted">{t("bench.engine.upgrade")}</span> : c.path !== "wireguard" && isCurrent?.(c) ? (
       <span className="bench-is-now">
         <Icon name="check" size={16} />
         {currentLabel}
@@ -530,8 +562,21 @@ function BenchRun({
 
   const mbps = (v: number | null) => (v != null ? num(v, v < 10 ? 1 : 0) : "—");
 
+  const measured = ranked.filter((c) => c.state === "ok" && canUse(c) && (speedOf(c) ?? 0) > 0);
+  const fastest = [...measured].sort((a, b) => speedOf(b)! - speedOf(a)! || (b.score ?? 0) - (a.score ?? 0))[0];
+  const steadiest = [...measured].filter((c) => c.parts != null).sort((a, b) => b.parts!.stability - a.parts!.stability || (b.score ?? 0) - (a.score ?? 0))[0];
+  const podium = [...new Set([measured[0], fastest, steadiest, ...measured])].filter(Boolean).slice(0, 3);
+  const maxRate = Math.max(1, ...measured.flatMap((c) => [c.download_mbps ?? 0, c.upload_mbps ?? 0]));
+  const lane = (label: string, value: number | null, type: "down" | "up") => (
+    <div className={`compare-lane is-${type}`}>
+      <span>{label}</span><bdi className="num">{mbps(value)}</bdi>
+      <span className="compare-track" aria-hidden="true"><i style={{ width: `${100 * Math.max(0, value ?? 0) / maxRate}%` }} /></span>
+    </div>
+  );
+
   return (
     <div className="bench">
+      {bench.quick && <p className="small muted">{t("bench.quick.result")}</p>}
       {autoNote && <p className="bench-note" role="status">{t(autoNote.key, autoNote.name ? { name: autoNote.name } : undefined)}</p>}
       {note && (
         <p className={`bench-note ${note.kind}`} role={note.kind === "err" ? "alert" : undefined}>
@@ -540,6 +585,27 @@ function BenchRun({
         </p>
       )}
 
+      {bench.state === "done" && podium.length > 0 && (
+        <section className="bench-compare" aria-label={t("compare.title")}>
+          <header><h3>{t("compare.title")}</h3><span className="muted small">{t("compare.scale")}</span></header>
+          <ol>
+            {podium.map((c) => (
+              <li key={c.key}>
+                <div className="compare-name">
+                  <strong className="mono" dir="ltr">{benchLabel(c.transport)}</strong>
+                  <span className="tag">{t(`bench.mode.${c.mode}`)}</span>
+                  <PathTags c={c} />
+                  {c === fastest && <span className="compare-award">{t("compare.fastest")}</span>}
+                  {c === steadiest && <span className="compare-award steady">{t("compare.steady")}</span>}
+                </div>
+                {lane(t("bench.m.down"), c.download_mbps, "down")}
+                {lane(t("bench.m.up"), c.upload_mbps, "up")}
+                <div className="compare-end"><bdi className="small muted">{c.latency ? `${num(c.latency.p50_ms, 0)} ms` : "—"}</bdi>{applyButton(c, true)}</div>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
       {best ? (
         <section className={`bench-best ${tone(best.score ?? 0)}`} aria-label={t("bench.recommended")}>
           <ScoreRing score={best.score ?? 0} />
@@ -761,6 +827,7 @@ function BenchRun({
 
       {sniField}
       {enginesField}
+      {wireguardField}
       {errorLine}
     </div>
   );

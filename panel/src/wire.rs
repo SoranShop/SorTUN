@@ -80,6 +80,8 @@ pub enum Request {
     NetPing { name: String },
     /// Whether GRE can be made here, and the state of this server's links.
     NetStatus,
+    /// Read-only: is this private IPv4 on the WireGuard interface used to route to its peer?
+    BenchWireguardPath { local: String, peer: String },
     /// The path MTU to `remote` (another server's public address), measured with pings
     /// that may not be fragmented. Since 2.7.0.
     NetPmtu { remote: String },

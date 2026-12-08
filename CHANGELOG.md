@@ -1,6 +1,12 @@
 # Changelog
 
-## 3.3.2 (unreleased)
+## 3.3.3 (unreleased)
+
+- Redesigned the tunnel overview with a live or stale path snapshot, one-click access to Bench, and a shared-scale comparison separating the fastest and most stable measured routes.
+
+- Bench can verify and measure an existing WireGuard path between two servers and prefill its private listener and destination. The optional automatic Bench action uses shorter throughput samples; the full benchmark and connection-failover Auto remain unchanged.
+
+## 3.3.2 - 2026-12-08
 
 - Bench can now test and preselect the fastest route among successful completed download/upload measurements, including compatible bundled relays. Review and save the proposed settings yourself. The existing connection-failover Auto mode is unchanged.
 

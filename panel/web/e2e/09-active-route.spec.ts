@@ -100,8 +100,37 @@ test("reverse mode maps the exit server as the dialing side", async ({ page }) =
   await signIn(page);
   await goTo(page, "tunnels");
   await page.getByRole("button", { name: "route-lab", exact: true }).click();
+  const command = page.getByRole("region", { name: "Connection at a glance" });
+  await expect(command.getByText("Fallback route", { exact: true })).toBeVisible();
+  await expect(command.getByText("Entry listener", { exact: true })).toBeVisible();
+  await expect(command.getByText("Exit dialer", { exact: true })).toBeVisible();
   const map = page.locator(".route-map");
   await expect(map).toHaveAttribute("data-active", "fallback");
   await expect(map.getByText("Exit dialer", { exact: true })).toBeVisible();
   await expect(map.getByText("Entry listener", { exact: true })).toHaveCount(0);
+});
+
+
+test("route snapshot flags lost panel data and the shortcut focuses Bench", async ({ page }) => {
+  let reachable = true;
+  const entry = { ...baseTunnel, status: report(primary, true), rate_mbps: 27 };
+  const exit = { ...baseTunnel, role: "exit", listen: primary, remote: null };
+  await page.route("**/api/servers", (route) => reachable ? route.fulfill({ json: {
+    servers: [{ ...server, name: "Ingress", tunnels: [entry] },
+      { ...server, id: "remote", local: false, name: "Egress", tunnels: [exit] }],
+    agents: true,
+  } }) : route.abort());
+  await signIn(page);
+  await goTo(page, "tunnels");
+  await page.getByRole("button", { name: "route-lab", exact: true }).click();
+  const route = page.getByRole("region", { name: "Connection at a glance" });
+  await expect(route.getByText("Primary route", { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const bounds = await route.boundingBox();
+  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(391);
+  reachable = false;
+  await expect(route).toHaveAttribute("data-state", "stale");
+  await expect(route.getByText(/These are the last reported numbers/)).toBeVisible();
+  await page.getByRole("button", { name: "Open benchmark" }).click();
+  await expect(page.locator(".command-bench-anchor")).toBeFocused();
 });

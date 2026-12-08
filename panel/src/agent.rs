@@ -447,6 +447,9 @@ impl Agent {
             Request::NetSync { links } => ack(self.net.sync(links).await),
             Request::NetPing { name } => to_json(&self.net.ping(&name).await),
             Request::NetStatus => to_json(&self.net.status().await),
+            Request::BenchWireguardPath { local, peer } => {
+                ack(self.net.bench_wireguard_path(&local, &peer).await)
+            }
             Request::NetPmtu { remote } => to_json(&crate::wire::PmtuReply {
                 mtu: self.net.path_mtu(&remote).await,
             }),

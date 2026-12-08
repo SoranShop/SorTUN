@@ -21,6 +21,31 @@ use serde::{Deserialize, Serialize};
 use crate::manage::Fut;
 use crate::wire::{LinkKind, NetIface, NetSpec, NetStatus, PingReply};
 
+fn wireguard_route_matches(interfaces: &str, route: &str, local: Ipv4Addr) -> Result<bool> {
+    let interfaces: Vec<serde_json::Value> = serde_json::from_str(interfaces)?;
+    let routes: Vec<serde_json::Value> = serde_json::from_str(route)?;
+    let local = local.to_string();
+    let Some(route) = routes.first() else {
+        return Ok(false);
+    };
+    let Some(dev) = route["dev"].as_str() else {
+        return Ok(false);
+    };
+    if route["prefsrc"].as_str() != Some(local.as_str()) {
+        return Ok(false);
+    }
+    Ok(interfaces.iter().any(|i| {
+        i["ifname"].as_str() == Some(dev)
+            && i["linkinfo"]["info_kind"].as_str() == Some("wireguard")
+            && i["addr_info"].as_array().is_some_and(|addrs| {
+                addrs.iter().any(|addr| {
+                    addr["local"].as_str() == Some(local.as_str())
+                        && addr["family"].as_str() == Some("inet")
+                })
+            })
+    }))
+}
+
 /// The path most servers have between them, and what the largest MTUs are taken from.
 pub const PATH_MTU: u32 = 1500;
 
@@ -358,6 +383,34 @@ impl Net {
         } else {
             bail!("ip {} failed: {}", args.join(" "), text.trim())
         }
+    }
+
+    /// Checks a pre-existing WireGuard route without opening keys or modifying interfaces.
+    pub(crate) async fn bench_wireguard_path(&self, local: &str, peer: &str) -> Result<()> {
+        let local: Ipv4Addr = local.parse()?;
+        let peer: Ipv4Addr = peer.parse()?;
+        if !local.is_private() || !peer.is_private() || local == peer {
+            bail!("bad_wireguard_address");
+        }
+        let interfaces = self
+            .ip(["-j", "-d", "address", "show", "type", "wireguard"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect())
+            .await?;
+        let route = self
+            .ip(vec![
+                "-j".into(),
+                "-4".into(),
+                "route".into(),
+                "get".into(),
+                peer.to_string(),
+            ])
+            .await?;
+        if !wireguard_route_matches(&interfaces, &route, local)? {
+            bail!("wireguard_route_mismatch");
+        }
+        Ok(())
     }
 
     /// Makes the interface (again, if it exists) without touching the saved list.
@@ -1307,5 +1360,34 @@ mod tests {
         .status()
         .await;
         assert!(no.gre && !no.gre6 && no.gre6_reason.is_some() && no.vxlan6);
+    }
+}
+
+#[cfg(test)]
+mod wireguard_route_tests {
+    use super::*;
+
+    #[test]
+    fn needs_wireguard_interface_and_exact_source() {
+        let local = "10.20.30.1".parse().unwrap();
+        let owned = r#"[{"ifname":"wg0","linkinfo":{"info_kind":"wireguard"},"addr_info":[{"family":"inet","local":"10.20.30.1"}]}]"#;
+        let expected = r#"[{"dev":"wg0","prefsrc":"10.20.30.1"}]"#;
+        assert!(wireguard_route_matches(owned, expected, local).unwrap());
+        assert!(!wireguard_route_matches(
+            owned,
+            r#"[{"dev":"eth0","prefsrc":"10.20.30.1"}]"#,
+            local
+        )
+        .unwrap());
+        assert!(!wireguard_route_matches(
+            owned,
+            r#"[{"dev":"wg0","prefsrc":"10.20.30.9"}]"#,
+            local
+        )
+        .unwrap());
+        assert!(
+            !wireguard_route_matches(&owned.replace("wireguard", "dummy"), expected, local)
+                .unwrap()
+        );
     }
 }

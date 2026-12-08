@@ -18,6 +18,7 @@ test("the web benchmark includes relay results, shows GRE, and applies a working
     download_mbps: error ? null : 150, upload_mbps: error ? null : 120, loaded: null, score: path === "gre" ? 92 : null, parts: null,
   });
   await page.route("**/api/bench", (route) => {
+    expect(route.request().postDataJSON().quick).toBeUndefined();
     external = route.request().postDataJSON().external_engines;
     return route.fulfill({ json: { id: "bench-lab" } });
   });
@@ -78,12 +79,13 @@ test("opt-in auto bench selects the fastest measured compatible route and does n
         /\/(pair|tunnel|tunnels)(\/|$)/.test(new URL(req.url()).pathname)) requestsToSave += 1;
   });
   await page.route("**/api/bench", (route) => {
+    expect(route.request().postDataJSON().quick).toBe(true);
     starts += 1;
     return route.fulfill({ json: { id: result.id } });
   });
   await page.route("**/api/bench?id=bench-fast", (route) => {
     polls += 1;
-    return route.fulfill({ json: polls === 1 ? { ...result, state: "speed", finished: null } : result });
+    return route.fulfill({ json: polls === 1 ? { ...result, quick: true, state: "speed", finished: null } : { ...result, quick: true } });
   });
 
   await signIn(page);
@@ -98,8 +100,13 @@ test("opt-in auto bench selects the fastest measured compatible route and does n
   const gost = wizard.getByRole("group", { name: "Transport" }).getByRole("button", { name: "GOST v3", exact: true });
   await expect(auto).toBeVisible();
   await expect(gost).toHaveAttribute("aria-pressed", "false");
+  const compare = wizard.getByRole("region", { name: "Measured routes" });
+  const champion = compare.getByRole("listitem").filter({ hasText: "GOST v3" });
+  await expect(champion.getByText("Fastest", { exact: true })).toBeVisible();
+  await expect(compare.getByText("HAProxy", { exact: true })).toHaveCount(0);
   await auto.click();
   await expect(gost).toHaveAttribute("aria-pressed", "true");
+  await expect(wizard.getByText("Quick estimate: 1 second per direction.", { exact: false })).toBeVisible();
   expect(starts).toBe(1);
   expect(polls).toBeGreaterThan(1);
   expect(requestsToSave).toBe(0);
