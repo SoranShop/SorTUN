@@ -516,7 +516,7 @@ function BenchRun({
   // A direction where nothing got through says which server takes no connections.
   const blockedMode = modes.length === 2 ? modes.find((m) => ok.length > 0 && !ok.some((c) => c.mode === m)) : undefined;
   const better = best && current && current.key !== best.key && (best.score ?? 0) - (current.score ?? 0) >= 8 ? current : undefined;
-  const betterThanNone = best && isCurrent && !current && !ok.some(isCurrent);
+  const betterThanNone = best && isCurrent && isCurrentTransport && !current && !ok.some(isCurrent);
   const missing6 = bench.ipv6?.startsWith("missing:") ? bench.ipv6.slice("missing:".length) : null;
 
   // One note at most, the one that matters most.

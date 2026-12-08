@@ -41,8 +41,9 @@ test("benchmark explicitly uses an existing WireGuard pair and fills its private
   await wizard.getByRole("textbox", { name: /Primary lab/ }).fill("10.20.0.1");
   await run.click();
   expect(args).toEqual({ entry: "10.20.0.1", exit: "10.20.0.2" });
-  await expect(wizard.getByText("WireGuard", { exact: true })).toBeVisible();
-  await wizard.getByRole("button", { name: "Use this", exact: true }).click();
+  const recommended = wizard.getByRole("region", { name: "Recommended" });
+  await expect(recommended.getByText("WireGuard", { exact: true })).toBeVisible();
+  await recommended.getByRole("button", { name: "Use this", exact: true }).click();
   await page.locator(".wz-foot .btn-primary").click();
   await expect(wizard.locator("#wz-dial")).toHaveValue("10.20.0.2");
 });
