@@ -1,6 +1,14 @@
 # Changelog
 
-## 3.3.3 (unreleased)
+## 3.3.4 - 2026-12-09
+
+- The panel home is an interactive map: servers are nodes, each tunnel is a selectable cable, and the Persian interface bundles Vazirmatn.
+- Easy Setup guides route creation from the selected servers through review, without changing an existing tunnel automatically.
+- Full Bench measures upload and download on every reachable candidate. The panel only recommends confirmed two-way results, and can show a tested TCP or UDP alternative without switching automatically.
+- Distinguish fresh tunnel probe evidence from an agent merely being reachable. Stale data is not displayed as fresh traffic.
+- Added browser coverage and real two-way payload tests.
+
+## 3.3.3 - 2026-12-08
 
 - Redesigned the tunnel overview with a live or stale path snapshot, one-click access to Bench, and a shared-scale comparison separating the fastest and most stable measured routes.
 
