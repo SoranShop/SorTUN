@@ -1,3 +1,4 @@
+import { OpsOverview } from "./OpsOverview";
 import { SectionGuide } from "./SectionGuide";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api, kindLabel } from "./api";
@@ -81,7 +82,7 @@ export function MapPage({
     if (!canvas.current) return;
     return startMap(canvas.current, {
       data: () => data.current,
-      palette: paletteNow,
+      palette: () => paletteNow(canvas.current ?? document.documentElement),
       low: () => lowRef.current,
       rtl: () => document.documentElement.dir === "rtl",
       onHover: setTip,
@@ -173,6 +174,16 @@ export function MapPage({
 
   return (
     <div className="page is-on dash">
+      <OpsOverview
+        online={online.length}
+        servers={servers.length}
+        verified={up.length}
+        tunnels={tunnels.length}
+        issues={attention.length}
+        stale={live.state === "lost"}
+        onPrimary={() => navigate({ page: "tunnels", easy: true })}
+        onServers={() => navigate({ page: "servers" })}
+      />
       {/* What needs a hand comes first, above the numbers: an offline server must not wait below the map. */}
       {attention.length > 0 && (
         <section className={`card att-top ${danger ? "danger" : "warn"}`} aria-labelledby="att-h">

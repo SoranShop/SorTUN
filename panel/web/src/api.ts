@@ -678,7 +678,7 @@ export const api = {
     call<object>("POST", "password", { current, new: next }),
   tunnelCert: (server: string, host: string, email?: string) =>
     call<{ ok: boolean; error: string | null; cert: string | null; key: string | null }>("POST", "tunnels/cert", { server, host, email }),
-  tunnelCheck: (body: PairRequest) => call<{ entry: CheckReply; exit: CheckReply }>("POST", "tunnels/check", body),
+  tunnelCheck: (body: PairRequest, signal?: AbortSignal) => call<{ entry: CheckReply; exit: CheckReply }>("POST", "tunnels/check", body, signal),
   createTunnel: (body: PairRequest) => call<{ op: string }>("POST", "tunnels", body),
   editTunnel: (body: PairRequest) => call<{ op: string }>("POST", "tunnels/edit", body),
   controlTunnel: (name: string, action: "start" | "stop" | "restart") => call<{ op: string }>("POST", "tunnels/control", { name, action }),
@@ -686,14 +686,14 @@ export const api = {
   tunnelSpec: (server: string, name: string) =>
     call<Spec>("GET", `tunnel?server=${encodeURIComponent(server)}&name=${encodeURIComponent(name)}`),
   op: (id: string) => call<Op>("GET", `op?id=${encodeURIComponent(id)}`),
-  ports: (server: string) => call<{ ports: PortOwner[] }>("GET", `ports?server=${encodeURIComponent(server)}`),
+  ports: (server: string, signal?: AbortSignal) => call<{ ports: PortOwner[] }>("GET", `ports?server=${encodeURIComponent(server)}`, undefined, signal),
   history: (key: string, range: string) => call<{ points: [number, number][] }>("GET", `history?key=${encodeURIComponent(key)}&range=${range}`),
   events: (limit = 100) => call<{ events: EventRow[] }>("GET", `events?limit=${limit}`),
   logs: (name: string, lines = 200, signal?: AbortSignal) =>
     call<{ lines: LogLine[] }>("GET", `logs?name=${encodeURIComponent(name)}&lines=${lines}`, undefined, signal),
   benchStart: (entry: string, exit: string, profile: string, port: number, sni?: string, external_engines = false, quick = false, wireguard?: { entry: string; exit: string }) =>
     call<{ id: string }>("POST", "bench", { entry, exit, profile, port, external_engines, ...(quick ? { quick } : {}), ...(sni ? { sni } : {}), ...(wireguard ? { wireguard } : {}) }),
-  benchState: (id: string) => call<Bench>("GET", `bench?id=${encodeURIComponent(id)}`),
+  benchState: (id: string, signal?: AbortSignal) => call<Bench>("GET", `bench?id=${encodeURIComponent(id)}`, undefined, signal),
   benchStop: (id: string) => call<object>("POST", "bench/stop", { id }),
   benchLast: (entry: string, exit: string) => call<{ bench: Bench | null }>("GET", `bench/last?entry=${encodeURIComponent(entry)}&exit=${encodeURIComponent(exit)}`),
   speedtestStart: (name: string, seconds: number, streams: number, udp: boolean) =>

@@ -23,6 +23,8 @@ export interface Route {
   page: PageId;
   /** A tunnel's own page, under Tunnels. */
   tunnel?: string;
+  /** In-memory launch request; reloads and Back still reopen only the page. */
+  easy?: boolean;
 }
 
 /** `#/tunnels/main` as a route; anything else is the map. */
@@ -247,6 +249,8 @@ export function App() {
               servers={servers}
               loaded={loaded}
               open={route.tunnel ?? null}
+              openEasy={route.easy}
+              onConsumeEasy={() => navigate({ page: "tunnels" }, true)}
               setOpen={(name) => navigate({ page: "tunnels", tunnel: name ?? undefined })}
               onChanged={changed}
             />

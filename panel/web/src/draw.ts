@@ -53,8 +53,8 @@ function glow(core: string, edge: string): HTMLCanvasElement {
 }
 
 /** The theme's colours, read from the CSS tokens. */
-export function readPalette(): Palette {
-  const cs = getComputedStyle(document.documentElement);
+export function readPalette(scope: Element = document.documentElement): Palette {
+  const cs = getComputedStyle(scope);
   const v = (n: string) => cs.getPropertyValue(n).trim();
   const night = document.documentElement.dataset.theme !== "dawn";
   const p = {
@@ -67,7 +67,7 @@ export function readPalette(): Palette {
     text: v("--text"),
     text2: v("--text-2"),
     text3: v("--text-3"),
-    gold: night ? "#e9c46a" : "#9a6a10",
+    gold: scope === document.documentElement ? (night ? "#e9c46a" : "#9a6a10") : v("--accent"),
     water: v("--water"),
     waterBright: v("--water-bright"),
     waterDeep: v("--water-deep"),
@@ -103,8 +103,17 @@ export const quad = (p0: { x: number; y: number }, c: { x: number; y: number }, 
 let cached: { theme: string; palette: Palette } | null = null;
 
 /** The palette of the current theme, read again only when the theme changes. */
-export function paletteNow(): Palette {
+const scopedPalettes = new WeakMap<Element, { theme: string; palette: Palette }>();
+
+export function paletteNow(scope: Element = document.documentElement): Palette {
   const theme = document.documentElement.dataset.theme ?? "night";
-  if (!cached || cached.theme !== theme) cached = { theme, palette: readPalette() };
-  return cached.palette;
+  if (scope === document.documentElement) {
+    if (!cached || cached.theme !== theme) cached = { theme, palette: readPalette() };
+    return cached.palette;
+  }
+  const found = scopedPalettes.get(scope);
+  if (found?.theme === theme) return found.palette;
+  const palette = readPalette(scope);
+  scopedPalettes.set(scope, { theme, palette });
+  return palette;
 }

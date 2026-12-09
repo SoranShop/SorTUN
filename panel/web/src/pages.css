@@ -1736,3 +1736,100 @@ label.sp-opt { display: inline-flex; align-items: center; gap: var(--sp-2); min-
   .command-bridge::after { top: 100%; }
   .command-metrics > div { padding-inline: 3px; }
 }
+
+/* Operations workspace. These semantic overrides only theme the signed-in panel. */
+.ops-shell {
+  --bg: #11121c;
+  --sky-top: #0c0d15;
+  --stratum-1: #171927;
+  --stratum-2: #1e2031;
+  --stratum-3: #26283d;
+  --earth: #151623;
+  --card: #181a28;
+  --card-2: #1f2233;
+  --text: #f4f3fc;
+  --text-2: #c0c2d6;
+  --text-3: #aaaec5;
+  --accent: #bdadff;
+  --accent-strong: #d3c8ff;
+  --on-accent: #1c133c;
+  --accent-soft: #25213b;
+  --card-edge: #303348;
+  --line: #323449;
+  --line-strong: #5a5f7c;
+  --card-shadow: 0 12px 30px -24px #02030a;
+}
+[data-theme="dawn"] .ops-shell {
+  --bg: #edf0f7;
+  --sky-top: #f8f9fd;
+  --stratum-1: #f9faff;
+  --stratum-2: #e7eaf5;
+  --stratum-3: #dce1f0;
+  --earth: #e8ebf5;
+  --card: #fff;
+  --card-2: #f2f4fc;
+  --text: #15182c;
+  --text-2: #3c4565;
+  --text-3: #4a5474;
+  --accent: #5134b3;
+  --accent-strong: #46249b;
+  --on-accent: #fff;
+  --accent-soft: #eee8ff;
+  --card-edge: #d8ddeb;
+  --line: #d4d8e8;
+  --line-strong: #737e9e;
+  --card-shadow: 0 13px 28px -24px #465991;
+}
+#app.ops-shell { background: var(--bg); }
+.ops-shell .rail { gap: 5px; background: var(--sky-top); }
+.ops-shell .rail .brand { margin-block: 4px 18px; }
+.ops-shell .rail-item { border-radius: 7px; }
+.ops-shell .rail-item[aria-current="page"] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 32%, transparent); }
+.ops-shell .rail-item[aria-current="page"]::before { display: none; }
+.ops-shell .sky { background: var(--sky-top); }
+.ops-shell :is(.card, .stat-card) { border-radius: 12px; }
+.ops-shell .card.flush > .card-head { background: var(--card); }
+.ops-nav-label { margin: 0 var(--sp-3) 4px; color: var(--text-3); font-size: .68rem; font-weight: 650; letter-spacing: .12em; }
+.ops-nav-system { margin-block-start: var(--sp-3); }
+.ops-overview {
+  position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(230px, .53fr);
+  gap: clamp(18px, 4vw, 56px); align-items: center;
+  padding: clamp(20px, 4vw, 42px); min-width: 0; isolation: isolate;
+  border: 1px solid var(--card-edge); border-radius: 14px; overflow: hidden;
+  background: linear-gradient(125deg, var(--card), var(--accent-soft));
+}
+.ops-overview::before {
+  content: ""; position: absolute; z-index: -1; inset: 0; pointer-events: none; opacity: .56;
+  background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+  background-size: 30px 30px;
+  mask-image: radial-gradient(ellipse at 75% 100%, #000, transparent 72%);
+}
+.ops-overview-main { min-width: 0; }
+.ops-eyebrow { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; color: var(--accent-strong); font-size: var(--fs-xs); font-weight: 700; }
+.ops-overview h2 { margin: 0; color: var(--text); font-size: clamp(1.75rem, 3.65vw, 3.05rem); line-height: 1.26; letter-spacing: -.035em; }
+.ops-overview-summary { max-width: 50ch; margin: 10px 0 0; color: var(--text-2); font-size: var(--fs-sm); }
+.ops-overview-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block-start: 20px; }
+.ops-overview-board { min-width: 0; padding: 14px 16px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+.ops-overview-state { display: inline-flex; align-items: center; gap: 8px; color: var(--water); font-size: var(--fs-xs); font-weight: 650; }
+.ops-overview-state.is-stale { color: var(--warn); }
+.ops-overview-board dl { display: grid; margin: 10px 0 0; }
+.ops-overview-board dl div { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 39px; border-block-start: 1px solid var(--line); }
+.ops-overview-board dt { display: inline-flex; align-items: center; gap: 8px; min-width: 0; color: var(--text-2); font-size: var(--fs-xs); }
+.ops-overview-board dt svg { flex: none; color: var(--text-3); }
+.ops-overview-board dd { flex: none; margin: 0; font-size: var(--fs-sm); font-weight: 700; }
+.ops-shell .dash .stats { gap: 8px; }
+.ops-shell .dash .stat-card { box-shadow: none; border-block-start: 2px solid color-mix(in srgb, var(--accent) 35%, var(--card-edge)); min-width: 0; }
+.ops-shell .dash .stat-card.hero { border-block-start-color: var(--water); }
+.ops-shell .map-band { background: var(--stratum-1); }
+@media (min-width: 1280px) {
+  #app.ops-shell { grid-template-columns: 196px minmax(0, 1fr); }
+  .ops-shell .content { padding-inline: clamp(24px, 3vw, 46px); }
+}
+@media (max-width: 1279px) { .ops-nav-label { display: none; } }
+@media (max-width: 767px) {
+  .ops-shell .rail { gap: 2px; }
+  .ops-shell .rail-item[aria-current="page"] { background: var(--accent-soft); }
+  .ops-overview { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 18px; }
+  .ops-overview-actions { margin-block-start: 14px; }
+  .ops-overview-board { padding: 11px 13px; }
+}
