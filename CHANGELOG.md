@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.3.7 (unreleased)
+
+- Backup check can save a panel-wide allowlist of private DNS IPs and choose a responsive resolver from the entry agent. Active tunnels and system DNS are untouched.
+- Servers → Check name resolution asks the panel and connected agents to resolve a fixed SorTUN hostname without SSH, service changes, or traffic checks. Offline/older agents remain explicitly unverified.
+
 ## 3.3.6 (unreleased)
 
 - Tools → Test backup destination checks a saved direct TCPMux destination (including TCPMux in direct Auto), without restarting or switching the live tunnel. It rejects shared IPs and checks whether a selected configured TCP service accepts a connection through an authenticated standby session. This is a point-in-time TCP check, not an application health or server independence guarantee.

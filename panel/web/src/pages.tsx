@@ -16,6 +16,7 @@ import { TelegramSection } from "./Telegram";
 import { MetricsSection } from "./Metrics";
 import { AutoRestartDialog } from "./AutoRestart";
 import { ServerFixDialog } from "./ServerFix";
+import { ResolverCheck } from "./ResolverCheck";
 import { useNetworks } from "./Networks";
 import { NewGreLinkFields, greJoinError, linkIpOk, networkOfKind, panelEnd } from "./GreLink";
 import { AgentPortField, agentPortError, agentPortOf, agentPortOk } from "./AgentPort";
@@ -728,6 +729,7 @@ export function ServersPage({ servers, loaded, agentsOn, onChanged }: { servers:
   const [fixing, setFixing] = useState<string | null>(null);
   const [auto, setAuto] = useState<string | null>(null);
   const [usageOf, setUsageOf] = useState<ServerInfo | null>(null);
+  const [resolverOpen, setResolverOpen] = useState(false);
   // The order being arranged, while the page is in its Arrange mode.
   const [order, setOrder] = useState<string[] | null>(null);
   const [saving, setSaving] = useState(false);
@@ -810,6 +812,11 @@ export function ServersPage({ servers, loaded, agentsOn, onChanged }: { servers:
                 </button>
               ))}
             </div>
+            {loaded && servers.length > 0 && (
+              <button className="btn btn-ghost btn-sm" type="button" onClick={() => setResolverOpen(true)}>
+                {t("resolver.title")}
+              </button>
+            )}
             {loaded && servers.length > 1 && (
               <button className="btn btn-ghost btn-sm" type="button" onClick={() => setOrder(servers.map((s) => s.id))}>
                 <Icon name="arrange" size={18} />
@@ -1068,6 +1075,7 @@ export function ServersPage({ servers, loaded, agentsOn, onChanged }: { servers:
       {fixing && servers.find((s) => s.id === fixing) && (
         <ServerFixDialog server={servers.find((s) => s.id === fixing)!} servers={servers} agentsOn={agentsOn} onChanged={onChanged} onClose={() => setFixing(null)} />
       )}
+      {resolverOpen && <ResolverCheck servers={servers} onClose={() => setResolverOpen(false)} />}
       {usageOf && <ServerUsageDialog id={usageOf.id} name={usageOf.name} onClose={() => setUsageOf(null)} />}
       {auto && servers.find((s) => s.id === auto) && (
         <AutoRestartDialog server={auto} name={servers.find((s) => s.id === auto)!.name} offline={!servers.find((s) => s.id === auto)!.online} onClose={() => setAuto(null)} />

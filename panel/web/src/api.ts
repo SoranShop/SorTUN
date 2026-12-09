@@ -401,6 +401,7 @@ export interface MuxSpec {
 }
 
 export interface BackupReport {
+  dns_used?: string;
   outcome: "ready" | "unsupported" | "changed" | "resolve_failed" | "shared_ip" | "ambiguous_ip" |
     "cannot_connect" | "target_unreachable" | "no_probe_reply" | "busy" | "unavailable";
   endpoint: string | null;
@@ -612,6 +613,12 @@ export type TelegramChange = Partial<
   Pick<TelegramView, "enabled" | "lang" | "servers" | "tunnels" | "server_grace" | "tunnel_grace" | "digest_hours" | "api_base" | "proxy" | "connect_via">
 > & { token?: string; remove_token?: boolean };
 
+export type ResolverReport = {
+  name: string;
+  outcome: "resolved" | "failed" | "timed_out" | "busy";
+  elapsed_ms: number;
+};
+
 export class ApiError extends Error {
   status: number;
   code: string;
@@ -692,6 +699,8 @@ export const api = {
   tunnelCert: (server: string, host: string, email?: string) =>
     call<{ ok: boolean; error: string | null; cert: string | null; key: string | null }>("POST", "tunnels/cert", { server, host, email }),
   tunnelCheck: (body: PairRequest, signal?: AbortSignal) => call<{ entry: CheckReply; exit: CheckReply }>("POST", "tunnels/check", body, signal),
+  backupDns: (signal?: AbortSignal) => call<{ servers: string[] }>("GET", "tunnels/backup-dns", undefined, signal),
+  saveBackupDns: (servers: string[]) => call<{ servers: string[] }>("POST", "tunnels/backup-dns", { servers }),
   tunnelBackupCheck: (body: { name: string; server: string; endpoint: string; target: string }) =>
     call<BackupReport>("POST", "tunnels/backup-check", body),
   createTunnel: (body: PairRequest) => call<{ op: string }>("POST", "tunnels", body),
@@ -701,6 +710,7 @@ export const api = {
   tunnelSpec: (server: string, name: string) =>
     call<Spec>("GET", `tunnel?server=${encodeURIComponent(server)}&name=${encodeURIComponent(name)}`),
   op: (id: string) => call<Op>("GET", `op?id=${encodeURIComponent(id)}`),
+  resolverCheck: (server: string, signal?: AbortSignal) => call<ResolverReport>("POST", "servers/resolver-check", { server }, signal),
   ports: (server: string, signal?: AbortSignal) => call<{ ports: PortOwner[] }>("GET", `ports?server=${encodeURIComponent(server)}`, undefined, signal),
   history: (key: string, range: string) => call<{ points: [number, number][] }>("GET", `history?key=${encodeURIComponent(key)}&range=${range}`),
   events: (limit = 100) => call<{ events: EventRow[] }>("GET", `events?limit=${limit}`),

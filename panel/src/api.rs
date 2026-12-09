@@ -64,11 +64,16 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/api/tunnels/control", post(tunnel_control))
         .route("/api/tunnels/backup-check", post(tunnel_backup_check))
+        .route(
+            "/api/tunnels/backup-dns",
+            get(backup_dns_get).post(backup_dns_save),
+        )
         .route("/api/tunnels/label", post(label_tunnel))
         .route("/api/tunnels/order", post(order_tunnels))
         .route("/api/tunnels/delete", post(tunnel_delete))
         .route("/api/op", get(op_status))
         .route("/api/ports", get(server_ports))
+        .route("/api/servers/resolver-check", post(server_resolver_check))
         .route("/api/tunnel", get(tunnel_spec))
         .route("/api/history", get(history))
         .route("/api/events", get(events))
@@ -1314,6 +1319,65 @@ fn pair_error(e: anyhow::Error) -> Response {
 }
 
 #[derive(Deserialize)]
+struct BackupDnsBody {
+    servers: Vec<std::net::IpAddr>,
+}
+
+fn backup_dns(state: &AppState) -> anyhow::Result<Vec<std::net::IpAddr>> {
+    let entry = state.db.meta(crate::private_dns::META_KEY)?;
+    let servers = match entry {
+        Some(entry) => serde_json::from_str(&entry)?,
+        None => Vec::new(),
+    };
+    anyhow::ensure!(
+        crate::private_dns::validate(&servers),
+        "invalid saved DNS candidates"
+    );
+    Ok(servers)
+}
+
+async fn backup_dns_get(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Err(r) = authenticate(&state, &headers, false) {
+        return r;
+    }
+    match backup_dns(&state) {
+        Ok(servers) => reply(StatusCode::OK, json!({ "servers": servers })),
+        Err(e) => internal(e),
+    }
+}
+
+async fn backup_dns_save(
+    State(state): State<AppState>,
+    peer: Peer,
+    headers: HeaderMap,
+    Json(body): Json<BackupDnsBody>,
+) -> Response {
+    let me = match authenticate(&state, &headers, true) {
+        Ok(me) => me,
+        Err(r) => return r,
+    };
+    if !crate::private_dns::validate(&body.servers) {
+        return error(StatusCode::BAD_REQUEST, "invalid_backup_dns");
+    }
+    let serialized = match serde_json::to_string(&body.servers) {
+        Ok(s) => s,
+        Err(e) => return internal(e),
+    };
+    match state.db.set_meta(crate::private_dns::META_KEY, &serialized) {
+        Ok(()) => {
+            audit(
+                &state,
+                &format!("session {}", me.id),
+                &ip_of(&peer),
+                "saved private DNS candidates for the backup check",
+            );
+            reply(StatusCode::OK, json!({ "servers": body.servers }))
+        }
+        Err(e) => internal(e),
+    }
+}
+
+#[derive(Deserialize)]
 struct BackupCheckBody {
     name: String,
     server: String,
@@ -1349,6 +1413,13 @@ async fn tunnel_backup_check(
     if !pair::version_at_least(&server.version, (3, 3, 6)) {
         return error(StatusCode::CONFLICT, "old_agent_backup_check");
     }
+    let dns = match backup_dns(&state) {
+        Ok(dns) => dns,
+        Err(e) => return internal(e),
+    };
+    if !dns.is_empty() && !pair::version_at_least(&server.version, (3, 3, 7)) {
+        return error(StatusCode::CONFLICT, "old_agent_backup_dns");
+    }
     audit(
         &state,
         &format!("session {}", me.id),
@@ -1359,10 +1430,11 @@ async fn tunnel_backup_check(
         name: body.name,
         endpoint: body.endpoint,
         target: body.target,
+        dns,
     };
     match state
         .hub
-        .ask_as_within::<sortun::backup::Report>(&body.server, &req, Duration::from_secs(12))
+        .ask_as_within::<crate::manage::BackupEvidence>(&body.server, &req, Duration::from_secs(25))
         .await
     {
         Ok(result) => reply(StatusCode::OK, json!(result)),
@@ -1605,6 +1677,39 @@ async fn bench_last(
 #[derive(Deserialize)]
 struct ServerQuery {
     server: String,
+}
+
+/// Ask a known online server to run its own fixed name-resolution check.
+async fn server_resolver_check(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<ServerQuery>,
+) -> Response {
+    if let Err(r) = authenticate(&state, &headers, true) {
+        return r;
+    }
+    let servers = match state.hub.snapshot() {
+        Ok(servers) => servers,
+        Err(e) => return internal(e),
+    };
+    let Some(server) = servers.iter().find(|s| s.id == body.server && s.online) else {
+        return error(StatusCode::CONFLICT, "server_offline");
+    };
+    if !pair::version_at_least(&server.version, (3, 3, 7)) {
+        return error(StatusCode::CONFLICT, "old_agent_resolver_check");
+    }
+    match state
+        .hub
+        .ask_as_within::<crate::resolver_check::Report>(
+            &server.id,
+            &crate::wire::Request::ResolverCheck,
+            Duration::from_secs(5),
+        )
+        .await
+    {
+        Ok(result) => reply(StatusCode::OK, json!(result)),
+        Err(_) => error(StatusCode::BAD_GATEWAY, "resolver_agent_unavailable"),
+    }
 }
 
 /// The listening ports of a server, for the wizard to show what is taken.

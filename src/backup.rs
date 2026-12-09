@@ -1,6 +1,7 @@
 //! An on-demand check of an already configured direct tunnel fallback.
 //! It uses a separate authenticated connection, never the active connection pool.
 use std::collections::BTreeSet;
+use std::future::Future;
 use std::net::{IpAddr, SocketAddr};
 use std::time::{Duration, Instant};
 
@@ -78,7 +79,7 @@ fn distinct(
     Ok(*other.first().expect("checked nonempty"))
 }
 
-async fn resolve(addr: &str) -> Option<BTreeSet<SocketAddr>> {
+async fn resolve(addr: String) -> Option<BTreeSet<SocketAddr>> {
     let result: Vec<_> = lookup_host(addr).await.ok()?.take(33).collect();
     (result.len() <= 32).then(|| result.into_iter().collect())
 }
@@ -86,6 +87,22 @@ async fn resolve(addr: &str) -> Option<BTreeSet<SocketAddr>> {
 /// Check one saved fallback and one existing TCP forward. Comparing expected strings
 /// rejects a request made from an outdated view of the tunnel. No arbitrary target is dialed.
 pub async fn check(config: &Config, expected: &str, target: &str) -> Report {
+    check_with_resolver(config, expected, target, resolve).await
+}
+
+/// A resolver scoped to this diagnostic. It receives only the two saved
+/// tunnel endpoints. Returned numeric addresses are validated and pinned for
+/// the entire check; a lookup failure never falls back through another resolver.
+pub async fn check_with_resolver<R, F>(
+    config: &Config,
+    expected: &str,
+    target: &str,
+    resolver: R,
+) -> Report
+where
+    R: Fn(String) -> F,
+    F: Future<Output = Option<BTreeSet<SocketAddr>>>,
+{
     let kind = config.tunnel.transport;
     if config.role != Role::Entry
         || config.mode != Mode::Direct
@@ -107,12 +124,15 @@ pub async fn check(config: &Config, expected: &str, target: &str) -> Report {
         return Report::new(Outcome::Changed);
     }
     let Ok((Some(primary), Some(other))) = timeout(RESOLVE, async {
-        tokio::join!(resolve(primary), resolve(expected))
+        tokio::join!(resolver(primary.to_owned()), resolver(expected.to_owned()))
     })
     .await
     else {
         return Report::new(Outcome::ResolveFailed);
     };
+    if primary.len() > 32 || other.len() > 32 {
+        return Report::new(Outcome::ResolveFailed);
+    }
     let endpoint = match distinct(&primary, &other) {
         Ok(addr) => addr,
         Err(outcome) => return Report::new(outcome),
@@ -247,6 +267,53 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
+        // Synthetic names are intentionally not on the system resolver. The
+        // custom resolver supplies fixture addresses, but the full authenticated
+        // standby connection and target service below are real.
+        let mut named = entry.clone();
+        let primary_name = format!("primary.test:{}", primary_addr.port());
+        let backup_name = format!(
+            "backup.test:{}",
+            fallback.parse::<SocketAddr>().unwrap().port()
+        );
+        named.tunnel.remote = Some(primary_name.clone());
+        named.tunnel.fallback = vec![backup_name.clone()];
+        let seen = std::sync::Mutex::new(Vec::new());
+        let resolve_fixture = |name: String| {
+            let result = if name == primary_name {
+                Some(addrs(&[&primary_addr.to_string()]))
+            } else if name == backup_name {
+                Some(addrs(&[&fallback]))
+            } else {
+                None
+            };
+            seen.lock().unwrap().push(name);
+            std::future::ready(result)
+        };
+        let wrong =
+            check_with_resolver(&named, "not-saved.test:3080", &target, &resolve_fixture).await;
+        assert_eq!(wrong.outcome, Outcome::Changed);
+        assert!(seen.lock().unwrap().is_empty());
+        let report = check_with_resolver(&named, &backup_name, &target, &resolve_fixture).await;
+        assert_eq!(report.outcome, Outcome::Ready);
+        assert_eq!(report.endpoint, fallback.parse().ok());
+        {
+            let mut seen = seen.lock().unwrap();
+            seen.sort();
+            assert_eq!(*seen, vec![backup_name.clone(), primary_name.clone()]);
+        }
+        let _ = timeout(Duration::from_secs(1), service.accept())
+            .await
+            .unwrap()
+            .unwrap();
+        // Even a numeric saved endpoint cannot accidentally connect if the scoped
+        // resolver did not return evidence for it.
+        let failed =
+            check_with_resolver(&entry, &fallback, &target, |_| std::future::ready(None)).await;
+        assert_eq!(failed.outcome, Outcome::ResolveFailed);
+        assert!(timeout(Duration::from_millis(50), service.accept())
+            .await
+            .is_err());
         drop(service);
         assert_eq!(
             check(&entry, &fallback, &target).await.outcome,

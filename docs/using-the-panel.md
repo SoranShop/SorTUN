@@ -30,6 +30,8 @@ Open **Servers**, then **Add server**.
 
 The new server opens no port: it connects to the panel. Codes work once, for 10 minutes.
 
+**Servers → Check name resolution → Check all servers** runs a fixed lookup from the panel and each connected agent (3.3.7+). It installs nothing and changes neither services nor tunnels. An agent that cannot be reached is reported separately. A system cache can answer: this test does not prove that an uncached DNS query reached an upstream resolver or that a user connection crosses a tunnel.
+
 ## 3. Make your first tunnel
 
 Open **Tunnels**, then **New tunnel**. The wizard asks five short things and explains the choice you make:
@@ -157,6 +159,8 @@ Open a direct TCPMux tunnel (or direct Auto), then **Tools → Test backup desti
 - **Passed:** TCP reached that service through an isolated authenticated TCPMux session to the displayed IP at the displayed time. It does not test the application's responses, other transports, live failover, or whether distinct IPs are on independent servers.
 
 If the active TCPMux path breaks, connections already using that path may drop. Reconnecting clients can use the configured standby if it is reachable. To measure this on your own network, test new application traffic after a controlled interruption in a test environment, not on a production tunnel.
+
+**Private DNS for backup checks:** save up to three approved private resolver IPs in Tools. The entry agent tests direct records and reports the resolver used for this check. Non-answering resolvers are not selected; it does not silently fall back to the system DNS. Leave the list empty to use the system resolver. This does not adjust the host, switch an active tunnel or support CNAME-only answers.
 
 ## 6. Private networks
 
