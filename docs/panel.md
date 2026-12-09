@@ -319,6 +319,8 @@ started temporarily with a fixed loopback destination and stopped when the test 
 These are forwarding-engine measurements, not native GOST-protocol or HAProxy load-balancing
 benchmarks. They never alter or replace a SorTUN tunnel configuration.
 
+When a recent completed run measures a working public route over the other carrier (TCP or UDP), **Tested alternative** identifies the highest-scoring such route with both upload and download verified. Both routes can use the same physical network. The panel does not switch routes automatically.
+
 ## What you see
 
 - **Map:** servers are nodes, and each tunnel with a known entry and exit is a separate cable.

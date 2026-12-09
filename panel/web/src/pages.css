@@ -1447,6 +1447,21 @@ label.sp-opt { display: inline-flex; align-items: center; gap: var(--sp-2); min-
 .bench-part-bars .bar i { display: block; height: 100%; border-radius: inherit; background: var(--water); }
 
 /* the two after it */
+.bench-backup {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+  border: var(--hairline) solid var(--card-edge);
+  border-inline-start: 3px solid var(--accent);
+  border-radius: var(--r-3);
+}
+.bench-backup-main { display: grid; min-width: 0; gap: var(--sp-2); }
+.bench-backup h4, .bench-backup p { margin: 0; }
+.bench-backup .bench-chips strong { font-size: var(--fs-sm); }
+.bench-backup .bench-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 24rem; }
 .bench-rank { display: grid; margin: 0; padding: 0; list-style: none; border: var(--hairline) solid var(--card-edge); border-radius: var(--r-3); }
 .bench-rank li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); min-height: 46px; padding: var(--sp-1) var(--sp-4); border-top: var(--hairline) solid var(--card-edge); }
 .bench-rank li:first-child { border-top: 0; }

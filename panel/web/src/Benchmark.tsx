@@ -79,6 +79,17 @@ function reason(t: T, error: string | null, names: Map<string, string>): string 
 const hasBothRates = (c: BenchCandidate) => [c.download_mbps, c.upload_mbps].every((v) =>
   v !== null && Number.isFinite(v) && v > 0);
 const speedOf = (c: BenchCandidate) => hasBothRates(c) ? 0.7 * c.download_mbps! + 0.3 * c.upload_mbps! : null;
+// Transport diversity is not network independence. Only compare IP candidates whose
+// outer transport we know; GRE, VXLAN and WireGuard have their own carriers.
+function publicCarrier(c: BenchCandidate): "TCP" | "UDP" | null {
+  if (c.path !== "public" && c.path !== "ipv6") return null;
+  switch (c.transport) {
+    case "kcp": case "quic": return "UDP";
+    case "tcp": case "tcpmux": case "ws": case "wss":
+    case "gost-v2": case "gost-v3": case "haproxy": return "TCP";
+    default: return null;
+  }
+}
 const tone = (score: number) => (score >= 80 ? "good" : score >= 60 ? "mid" : "low");
 
 function ScoreRing({ score, size = 64 }: { score: number; size?: number }) {
@@ -492,6 +503,12 @@ function BenchRun({
   const tookSecs = bench.finished ? Math.round((bench.finished - bench.started) / 1000) : null;
   const testedPort = cands.find((c) => c.port != null)?.port ?? null;
   const old = bench.finished != null && Date.now() - bench.finished > 24 * 3600 * 1000;
+  const carrier = best && publicCarrier(best);
+  const recentComplete = bench.state === "done" && bench.finished != null && !old && bench.profile === profile;
+  const backup = carrier && recentComplete ? ranked.flatMap((candidate) => {
+    const other = publicCarrier(candidate);
+    return other && other !== carrier ? [{ candidate, primary: carrier, carrier: other }] : [];
+  })[0] : undefined;
   const current = isCurrent ? ranked.find(isCurrent) : undefined;
   const isCurrentTransport = isCurrent ? cands.find(isCurrent)?.transport : undefined;
   // Everything past the top three, in one list: the rest of the ranking, what got through without a speed
@@ -709,6 +726,26 @@ function BenchRun({
             </div>
           </div>
         )
+      )}
+
+      {backup && (
+        <section className="bench-backup" aria-label={t("bench.backup.title")}>
+          <div className="bench-backup-main">
+            <h4>{t("bench.backup.title")}</h4>
+            <div className="bench-chips">
+              <strong className="mono" dir="ltr">{benchLabel(backup.candidate.transport)}</strong>
+              <span className="tag">{t(`bench.mode.${backup.candidate.mode}`)}</span>
+              <PathTags c={backup.candidate} />
+            </div>
+            <dl className="bench-metrics small-metrics">
+              <div><dt>{t("bench.m.down")}</dt><dd className="num">{mbps(backup.candidate.download_mbps)} <small dir="ltr">Mbps</small></dd></div>
+              <div><dt>{t("bench.m.up")}</dt><dd className="num">{mbps(backup.candidate.upload_mbps)} <small dir="ltr">Mbps</small></dd></div>
+            </dl>
+            <p className="small">{t("bench.backup.why", { primary: backup.primary, backup: backup.carrier })}</p>
+            <p className="small muted">{t("bench.backup.limit")}</p>
+          </div>
+          <div className="bench-backup-act">{applyButton(backup.candidate, true)}</div>
+        </section>
       )}
 
       {runnersUp.length > 0 && (
