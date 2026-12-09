@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.3.5 (unreleased)
+
+- A recent, completed full benchmark can seed the starting transport order of an Auto tunnel. Only measured TCPMux, KCP and WS for the same pair, direction, profile and destination address qualify. Less packet loss takes precedence over the slower of upload and download speeds. Test ports can differ from live ports; the panel shows the ports it actually measured.
+- Auto still tries the last successful transport first when reconnecting. Alternative transports on one destination do not replace separately configured destination failover. Existing tunnels keep their settings unless an administrator applies a new order.
+
 ## 3.3.4 - 2026-12-09
 
 - The panel home is an interactive map: servers are nodes, each tunnel is a selectable cable, and the Persian interface bundles Vazirmatn.

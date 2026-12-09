@@ -57,6 +57,12 @@ pub fn render(spec: &Spec, token: &str, cert_files: Option<(&Path, &Path)>) -> R
     } else {
         tunnel.insert("transport".into(), text(&spec.transport));
     }
+    if !spec.auto_order.is_empty() {
+        tunnel.insert(
+            "auto_order".into(),
+            Value::Array(spec.auto_order.iter().map(|name| text(name)).collect()),
+        );
+    }
     if let Some(cipher) = spec.encryption.as_deref().filter(|c| *c != "auto") {
         tunnel.insert("encryption".into(), text(cipher));
     }
@@ -432,6 +438,7 @@ pub fn get(dir: &Path, name: &str) -> Result<Spec> {
         role: role_name(c.role).to_owned(),
         mode: mode_name(c.mode).to_owned(),
         transport: c.transport_label().to_owned(),
+        auto_order: c.tunnel.auto_order.clone(),
         profile: Some(c.profile.name().to_owned()),
         listen: c.tunnel.listen.clone(),
         remote: c.tunnel.remote.clone(),
@@ -1561,6 +1568,22 @@ mod tests {
         assert_eq!(own, vec![("tcp", 3080), ("udp", 3080), ("tcp", 3081)]);
         let (text, _) = build(&Dir::new().0, &s, true).unwrap();
         assert!(text.contains("transport = \"auto\""));
+    }
+
+    #[test]
+    fn auto_order_round_trips_only_on_the_dialer() {
+        let d = Dir::new();
+        let mut s = spec("ordered");
+        s.mode = "direct".into();
+        s.listen = None;
+        s.remote = Some("127.0.0.1:3080".into());
+        s.transport = "auto".into();
+        s.auto_order = vec!["kcp".into(), "ws".into()];
+        put(&d.0, &s).unwrap();
+        assert_eq!(get(&d.0, "ordered").unwrap().auto_order, s.auto_order);
+        s.mode = "reverse".into();
+        s.listen = s.remote.take();
+        assert!(put(&d.0, &s).is_err());
     }
 
     #[test]

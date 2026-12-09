@@ -28,6 +28,32 @@ use crate::transport::{Dialer, Listener, Settings};
 pub const KINDS: [TransportKind; 3] =
     [TransportKind::Tcpmux, TransportKind::Kcp, TransportKind::Ws];
 
+/// Validate an explicit preference and append unmeasured transports in the legacy order.
+pub fn ordered_kinds(preferred: &[String]) -> io::Result<Vec<TransportKind>> {
+    let bad = || io::Error::new(io::ErrorKind::InvalidInput, "bad_auto_order");
+    if preferred.len() > KINDS.len() {
+        return Err(bad());
+    }
+    let mut order = Vec::with_capacity(KINDS.len());
+    for name in preferred {
+        let kind = KINDS
+            .iter()
+            .copied()
+            .find(|k| k.name() == name)
+            .ok_or_else(bad)?;
+        if order.contains(&kind) {
+            return Err(bad());
+        }
+        order.push(kind);
+    }
+    for kind in KINDS {
+        if !order.contains(&kind) {
+            order.push(kind);
+        }
+    }
+    Ok(order)
+}
+
 /// Seconds between mux pings of an `auto` tunnel (a silent peer is dead after twice that).
 pub const PING_SECS: u64 = 2;
 
@@ -105,7 +131,13 @@ pub fn failover(
     let remote = config.tunnel.remote.as_deref().expect("validated");
     Failover::new(remote, &config.tunnel.fallback, peer.clone(), |addr| {
         if config.tunnel.transport == TransportKind::Auto {
-            Dial::auto(transport, &config.tunnel.token, addr, tuning)
+            Dial::auto(
+                transport,
+                &config.tunnel.token,
+                addr,
+                tuning,
+                &config.tunnel.auto_order,
+            )
         } else {
             Dial::one(transport, addr, tuning)
         }
@@ -128,9 +160,15 @@ impl Dial {
         Ok(Self::One(Dialer::new(settings, addr, tuning)?))
     }
 
-    pub fn auto(base: &Settings, token: &str, addr: &str, tuning: &Tuning) -> io::Result<Self> {
+    pub fn auto(
+        base: &Settings,
+        token: &str,
+        addr: &str,
+        tuning: &Tuning,
+        preferred: &[String],
+    ) -> io::Result<Self> {
         let mut dialers = Vec::new();
-        for kind in KINDS {
+        for kind in ordered_kinds(preferred)? {
             let at = addr_for(kind, addr)?;
             dialers.push((
                 kind,
@@ -234,6 +272,50 @@ mod tests {
         assert!(settings_for(&base, TransportKind::Kcp, TOKEN).ws.is_none());
     }
 
+    #[test]
+    fn benchmark_order_is_strict_and_keeps_unmeasured_options() {
+        assert_eq!(ordered_kinds(&[]).unwrap(), KINDS);
+        assert_eq!(
+            ordered_kinds(&["ws".into(), "kcp".into()]).unwrap(),
+            [TransportKind::Ws, TransportKind::Kcp, TransportKind::Tcpmux]
+        );
+        assert!(ordered_kinds(&["kcp".into(), "kcp".into()]).is_err());
+        assert!(ordered_kinds(&["quic".into()]).is_err());
+    }
+
+    /// The benchmark can put UDP first; if that listener is unavailable, TCP works.
+    #[cfg(feature = "kcp")]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_bench_preference_is_tried_before_the_default() {
+        let (tcp, port) = ports().await;
+        drop(tcp);
+        let addr = format!("127.0.0.1:{port}");
+        let tuning = Tuning::for_profile(Profile::Balanced);
+        let base = Settings::default();
+        let crypto = Crypto::new(TOKEN, Encryption::Auto).with_mux(true);
+        let mut tasks = Vec::new();
+        for kind in [TransportKind::Kcp, TransportKind::Tcpmux] {
+            let listener = Listener::bind(&settings_for(&base, kind, TOKEN), &addr, &tuning)
+                .await
+                .unwrap();
+            let crypto = crypto.clone();
+            let hs = tuning.handshake_timeout;
+            tasks.push(tokio::spawn(async move {
+                while let Ok((incoming, _)) = listener.accept().await {
+                    let _ = channel::accept(incoming, &crypto, &ReplayFilter::default(), hs).await;
+                }
+            }));
+        }
+        let dial = Dial::auto(&base, TOKEN, &addr, &tuning, &["kcp".into()]).unwrap();
+        let (_, chosen) = dial.connect(&crypto, ATTEMPT).await.unwrap();
+        assert_eq!(chosen, Some("kcp"));
+        tasks[0].abort();
+        let _ = (&mut tasks[0]).await;
+        let (_, chosen) = dial.connect(&crypto, ATTEMPT).await.unwrap();
+        assert_eq!(chosen, Some("tcpmux"));
+        tasks[1].abort();
+    }
+
     /// TCP connects and then says nothing (a path that stalls it): the dialer gives up on
     /// it after a few seconds and gets through over UDP, and starts there next time.
     #[tokio::test(flavor = "multi_thread")]
@@ -269,7 +351,7 @@ mod tests {
                 }
             });
         }
-        let dial = Dial::auto(&base, TOKEN, &addr, &tuning).unwrap();
+        let dial = Dial::auto(&base, TOKEN, &addr, &tuning, &[]).unwrap();
         let started = std::time::Instant::now();
         let link = dial.connect(&crypto, Duration::from_secs(20)).await;
         assert!(link.is_ok(), "{:?}", link.err());

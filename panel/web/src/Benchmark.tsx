@@ -3,6 +3,7 @@ import { ApiError, api, isPrivatePath, kindLabel } from "./api";
 import type { Bench, BenchCandidate, Link, Network, ServerInfo } from "./api";
 import { GreBenchmarkStatus } from "./GreChoice";
 import { supportsManagedRelay, TRANSPORTS } from "./transport";
+import { autoLabel, measuredAutoOrder, supportsAutoOrder } from "./auto-order";
 import { useApp } from "./store";
 import { Icon, useAgo } from "./ui";
 
@@ -18,6 +19,7 @@ export interface BenchChoice {
   host: string | null;
   /** The server name a wss result was measured with. */
   sni: string | null;
+  autoOrder?: string[];
 }
 
 export const choiceOf = (c: BenchCandidate): BenchChoice => ({
@@ -146,6 +148,7 @@ type BenchProps = {
   sni?: string;
   onApply: (choice: BenchChoice, c: BenchCandidate) => void;
   autoActive?: boolean;
+  autoTarget?: { mode: "direct" | "reverse"; host: string };
 };
 
 export function BenchPanel(props: BenchProps) {
@@ -168,6 +171,7 @@ function BenchRun({
   sni: sniGiven = "",
   onApply,
   autoActive = true,
+  autoTarget,
 }: BenchProps) {
   const { t, num, digitsOf } = useApp();
   const ago = useAgo();
@@ -509,6 +513,8 @@ function BenchRun({
     const other = publicCarrier(candidate);
     return other && other !== carrier ? [{ candidate, primary: carrier, carrier: other }] : [];
   })[0] : undefined;
+  const autoRanked = autoTarget ? measuredAutoOrder(bench, { ...autoTarget, entry, exit, profile }) : [];
+  const autoReady = [entry, exit].every((id) => supportsAutoOrder(servers.find((s) => s.id === id)?.version ?? ""));
   const current = isCurrent ? ranked.find(isCurrent) : undefined;
   const isCurrentTransport = isCurrent ? cands.find(isCurrent)?.transport : undefined;
   // Everything past the top three, in one list: the rest of the ranking, what got through without a speed
@@ -726,6 +732,28 @@ function BenchRun({
             </div>
           </div>
         )
+      )}
+
+      {autoTarget && bench.state === "done" && (
+        <section className="bench-backup auto-plan" aria-label={t("autoFit.title")}>
+          <div className="bench-backup-main">
+            <h4>{t("autoFit.title")}</h4>
+            {autoRanked.length > 0 && <ol className="auto-lanes">
+              {autoRanked.map((c, i) => <li key={c.key} data-route={i === 0 ? "preferred" : "ready"}>
+                <span className="auto-lane-index">{num(i + 1)}</span>
+                <strong dir="ltr">{autoLabel(c.transport)}</strong>
+                <bdi className="small">{mbps(Math.min(c.download_mbps!, c.upload_mbps!))} Mbps · :{c.port}</bdi>
+              </li>)}
+            </ol>}
+            <p className="small">{t(autoRanked.length ? "autoFit.why" : "autoFit.none")}</p>
+            {autoRanked.length > 0 && <p className="small muted">{t("autoFit.portNote")}</p>}
+          </div>
+          {autoRanked.length > 0 && <div className="bench-backup-act">{autoReady ? (
+            <button type="button" className="btn btn-sm btn-primary" onClick={() => onApply({
+              ...choiceOf(autoRanked[0]), transport: "auto", autoOrder: autoRanked.map((c) => c.transport),
+            }, autoRanked[0])}><Icon name="bolt" size={16} />{t("autoFit.apply")}</button>
+          ) : <span className="small muted">{t("autoFit.upgrade")}</span>}</div>}
+        </section>
       )}
 
       {backup && (

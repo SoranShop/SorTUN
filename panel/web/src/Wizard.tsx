@@ -16,6 +16,7 @@ import { UdpFlows, udpFlowsOf } from "./UdpFlows";
 import { ProxyProtocol, proxyOf } from "./ProxyProtocol";
 import type { ProxyChoice } from "./ProxyProtocol";
 import { Choice, More, noteOf, pairOf } from "./Choice";
+import { autoLabel, autoScope } from "./auto-order";
 import { BenchPanel, benchLabel, isV6 } from "./Benchmark";
 import type { BenchChoice } from "./Benchmark";
 import { MUX_OPTIONAL, TRANSPORTS, RELAY_NAMES, joinTransport, transportLabel } from "./transport";
@@ -87,6 +88,7 @@ export function Wizard({ servers, onClose }: { servers: ServerInfo[]; onClose: (
   const [entry, setEntry] = useState("");
   const [exit, setExit] = useState("");
   const [mode, setMode] = useState("reverse");
+  const [plan, setPlan] = useState<{ order: string[]; scope: string }>();
   const [transport, setTransport] = useState<string>("tcp");
   const [muxOn, setMuxOn] = useState(true);
   const [profile, setProfile] = useState<string>("balanced");
@@ -156,6 +158,9 @@ export function Wizard({ servers, onClose }: { servers: ServerInfo[]; onClose: (
   // A benchmark result chosen: its direction, transport (with mux, as the benchmark measured it), the private
   // network of a GRE path, and the IPv6 address of an IPv6 path (or back to the IPv4 one from an IPv6 address).
   const applyBench = (c: BenchChoice) => {
+    // Auto needs the next TCP port as well; reserve a suitable base port unless the user chose one.
+    const autoPort = portTouched ? listenPort : String(freeTunnelPort(takenPorts, "auto"));
+    setPlan(c.autoOrder && c.host ? { order: c.autoOrder, scope: autoScope(entry, exit, c.mode, profile, c.host, "", autoPort) } : undefined);
     setMode(c.mode);
     setTransport(c.transport === "tcpmux" ? "tcp" : c.transport);
     setMuxOn(true);
@@ -166,7 +171,8 @@ export function Wizard({ servers, onClose }: { servers: ServerInfo[]; onClose: (
       setDialTouched(true);
     }
     if (c.sni) setSni(c.sni);
-    toast(t("bench.applied", { t: benchLabel(c.transport), mode: t(`bench.mode.${c.mode}`) }), "ok");
+    if (c.autoOrder) toast(t("autoFit.applied"), "ok");
+    else toast(t("bench.applied", { t: benchLabel(c.transport), mode: t(`bench.mode.${c.mode}`) }), "ok");
   };
   const acceptor = mode === "reverse" ? entry : exit;
   const dialer = mode === "reverse" ? exit : entry;
@@ -198,12 +204,14 @@ export function Wizard({ servers, onClose }: { servers: ServerInfo[]; onClose: (
     if (!portTouched) setListenPort(suggestedPort);
   }, [portTouched, suggestedPort]);
 
+  const autoOrder = transport === "auto" && plan?.scope === autoScope(entry, exit, mode, profile, dialHost, netId, listenPort) ? plan.order : undefined;
   const request = (): PairRequest => ({
     name,
     entry,
     exit,
     mode,
     transport: joinTransport(transport, muxOn).core,
+    auto_order: autoOrder,
     profile,
     listen: `${listenHost}:${listenPort}`,
     dial: `${dialHost.includes(":") && !dialHost.startsWith("[") ? `[${dialHost}]` : dialHost}:${listenPort}`,
@@ -432,6 +440,7 @@ export function Wizard({ servers, onClose }: { servers: ServerInfo[]; onClose: (
                       (c.path === "ipv6") === (!netId && isV6(dialHost)) &&
                       !c.sni === !(transport === "wss" && sni)
                     }
+                    autoTarget={!netId && dialHost ? { mode: mode === "direct" ? "direct" : "reverse", host: dialHost } : undefined}
                     onApply={applyBench}
                   />
                 </div>
@@ -440,6 +449,10 @@ export function Wizard({ servers, onClose }: { servers: ServerInfo[]; onClose: (
                   <Choice label={t("wz.transport")} mono value={transport} options={TRANSPORTS.map((x) => [x, RELAY_NAMES[x] ?? x])} onChange={setTransport} hint={t(`wz.tr.${transport}`)} />
                   <Choice label={t("wz.profile")} value={profile} options={PROFILES.map((p) => [p, t(`wz.pf.${p}`)])} onChange={setProfile} hint={t(`wz.pf.${profile}.d`)} />
                 </div>
+                {autoOrder && <div className="auto-selection"><Icon name="bolt" size={16} />
+                  <span>{t("autoFit.applied")} <bdi>{autoOrder.map(autoLabel).join(" → ")}</bdi></span>
+                  <button type="button" className="linklike small" onClick={() => setPlan(undefined)}>{t("autoFit.clear")}</button>
+                </div>}
                 <More title={t("more.title")} note={kindNote} show={step === 1 && !!error}>
                   <EncryptionChoice value={enc} onChange={setEnc} transport={transport} ack={encAck} onAck={setEncAck} />
                   {transport === "quic" && <QuicObfs value={obfs} onChange={setObfs} />}

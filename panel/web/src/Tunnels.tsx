@@ -674,6 +674,8 @@ function TunnelPage({
               networks={networks}
               sni={tunnelSni}
               isCurrent={(c) => c.transport === nowCore && c.mode === mode && (isPrivatePath(c.path) ? c.network === overLink?.network : !overGre) && (c.path === "ipv6") === overV6 && !c.sni === !tunnelSni}
+              autoTarget={!overGre && configured && (mode === "direct" || mode === "reverse")
+                ? { mode, host: configured.replace(/:\d+$/, "") } : undefined}
               onApply={(choice) => onEdit(choice)}
             />
           </Card>

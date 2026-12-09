@@ -822,6 +822,7 @@ mod tests {
     #[test]
     fn the_accepting_server_is_the_exit_when_direct_and_the_entry_when_reverse() {
         let req = |mode: &str| crate::pair::PairRequest {
+            auto_order: Vec::new(),
             name: "t".into(),
             entry: "aaa".into(),
             exit: "bbb".into(),

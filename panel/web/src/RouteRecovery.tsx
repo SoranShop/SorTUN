@@ -16,6 +16,7 @@ export function RouteRecovery({ dialer }: { dialer: Tunnel["entry"] }) {
   return (
     <Card title={t("routeMap.title")} sub={t("routeMap.sub")} className="route-map-card">
       <SectionGuide section="route" />
+      <p className="small muted">{t("autoFit.addressHint")}</p>
       <div className="route-map" data-active={active ?? "none"}>
         <div className="route-map-node route-map-origin">
           <Icon name="servers" size={23} />

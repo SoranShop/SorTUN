@@ -1885,3 +1885,23 @@ label.sp-opt { display: inline-flex; align-items: center; gap: var(--sp-2); min-
   .topology-page .ops-overview { border-inline-start: 0; border-block-start: 1px solid var(--topology-line); }
   .topology-stage-head { padding-inline: 13px; }
 }
+
+/* Auto's transport queue is deliberately separate from destination failover. */
+.auto-path-board, .auto-selection { margin-block: 0 var(--sp-4); padding: var(--sp-3); border: 1px solid var(--line); border-radius: 12px; background: var(--stratum-1); }
+.auto-path-head, .auto-selection { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.auto-path-head svg, .auto-selection svg { flex: none; color: var(--accent-strong); }
+.auto-path-head p, .auto-path-note { margin: 4px 0 0; color: var(--text-2); }
+.auto-selection { flex-wrap: wrap; margin-block: var(--sp-2); }
+.auto-selection bdi { display: inline-block; font-weight: 650; }
+.auto-lanes { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: var(--sp-2); padding: 0; margin: var(--sp-2) 0; }
+.auto-lanes li { display: flex; min-inline-size: 0; align-items: center; flex-wrap: wrap; gap: 5px 8px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 9px; color: var(--text-2); }
+.auto-lanes [data-route="active"] { background: var(--water-soft); border-color: var(--water); color: var(--text); }
+.auto-lanes [data-route="preferred"] { border-color: var(--line-strong); color: var(--text); }
+.auto-lane-index, .topology-auto-tag { padding: 1px 5px; background: var(--stratum-2); border-radius: 5px; font-size: var(--fs-xs); }
+.topology-auto-tag { color: var(--text); white-space: nowrap; justify-self: start; }
+.command-flow { display: none; }
+.command-route[data-flow] .command-flow { position: absolute; inset: 0; display: block; pointer-events: none; }
+.command-flow i { position: absolute; inset-block-start: calc(50% - 3px); inset-inline-end: calc(100% + clamp(4px, 1vw, 12px)); width: 6px; height: 6px; border-radius: 50%; background: var(--text); animation: command-pulse 1.8s ease-in-out infinite; }
+.command-flow i + i { inset-inline-end: auto; inset-inline-start: calc(100% + clamp(4px, 1vw, 12px)); animation-delay: .6s; }
+@keyframes command-pulse { 50% { opacity: .38; transform: scale(.66); } }
+@media (max-width: 520px), (prefers-reduced-motion: reduce) { .command-route[data-flow] .command-flow { display: none; } }
