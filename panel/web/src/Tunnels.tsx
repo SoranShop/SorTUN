@@ -1,3 +1,4 @@
+import { BackupCheck } from "./BackupCheck";
 import { SectionGuide } from "./SectionGuide";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -657,6 +658,7 @@ function TunnelPage({
           <SpeedTest tunnel={tunnel} />
         </Card>
 
+        {tab === "tools" && <BackupCheck key={tunnel.name} tunnel={tunnel} />}
         {tunnel.paired && tunnel.entry && tunnel.exit && (
           <div ref={benchAnchor} tabIndex={-1} role="region" aria-label={t("bench.title")} className="command-bench-anchor">
           <Card title={t("bench.title")} sub={t("bench.sub")}>

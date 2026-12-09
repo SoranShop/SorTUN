@@ -34,6 +34,24 @@ fn config_path(dir: &Path, name: &str) -> Result<PathBuf> {
     Ok(dir.join(format!("{name}.toml")))
 }
 
+/// Runs a bounded read-only check on a saved direct tunnel configuration.
+pub async fn backup_check(
+    dir: &Path,
+    name: &str,
+    endpoint: &str,
+    target: &str,
+) -> sortun::backup::Report {
+    use sortun::backup::{Outcome, Report};
+    static ACTIVE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+    let Ok(_slot) = ACTIVE.try_acquire() else {
+        return Report::new(Outcome::Busy);
+    };
+    let Ok(config) = config_path(dir, name).and_then(|path| Config::load(&path)) else {
+        return Report::new(Outcome::Unavailable);
+    };
+    sortun::backup::check(&config, endpoint, target).await
+}
+
 /// The token a config already holds.
 fn existing_token(path: &Path) -> Option<String> {
     let value: toml::Value = toml::from_str(&std::fs::read_to_string(path).ok()?).ok()?;

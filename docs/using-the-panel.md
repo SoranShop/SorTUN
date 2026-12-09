@@ -148,6 +148,16 @@ Open the tunnel, then:
   ([details](panel.md#restart-on-a-timer)).
 - **Delete:** removes it from both servers.
 
+### Verify an existing backup destination
+
+Open a direct TCPMux tunnel (or direct Auto), then **Tools → Test backup destination**. The panel and the entry server need 3.3.6 or newer. Select a saved fallback address and one of the tunnel's configured TCP service targets. The standby needs a compatible listening tunnel and the service must be reachable from it. This tool neither creates the standby nor changes the active tunnel.
+
+- **Shared IP:** the entry server resolved an IP in common. A second domain or port on that IP is not destination redundancy.
+- **Tunnel connected, service unreachable:** check the target service address and listening port from the standby server, not just whether the tunnel port is open.
+- **Passed:** TCP reached that service through an isolated authenticated TCPMux session to the displayed IP at the displayed time. It does not test the application's responses, other transports, live failover, or whether distinct IPs are on independent servers.
+
+If the active TCPMux path breaks, connections already using that path may drop. Reconnecting clients can use the configured standby if it is reachable. To measure this on your own network, test new application traffic after a controlled interruption in a test environment, not on a production tunnel.
+
 ## 6. Private networks
 
 *Networks* makes private addresses between your servers (over GRE or VXLAN) that are never repeated, so a

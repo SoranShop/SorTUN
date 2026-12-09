@@ -1905,3 +1905,6 @@ label.sp-opt { display: inline-flex; align-items: center; gap: var(--sp-2); min-
 .command-flow i + i { inset-inline-end: auto; inset-inline-start: calc(100% + clamp(4px, 1vw, 12px)); animation-delay: .6s; }
 @keyframes command-pulse { 50% { opacity: .38; transform: scale(.66); } }
 @media (max-width: 520px), (prefers-reduced-motion: reduce) { .command-route[data-flow] .command-flow { display: none; } }
+
+.backup-check-result { display: grid; gap: 5px; padding: var(--sp-3); margin-block-start: var(--sp-3); border: 1px solid var(--warn); border-radius: 10px; }
+.backup-check-result.is-ready { border-color: var(--water); background: var(--water-soft); }

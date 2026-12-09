@@ -400,6 +400,13 @@ export interface MuxSpec {
   coalesce?: boolean;
 }
 
+export interface BackupReport {
+  outcome: "ready" | "unsupported" | "changed" | "resolve_failed" | "shared_ip" | "ambiguous_ip" |
+    "cannot_connect" | "target_unreachable" | "no_probe_reply" | "busy" | "unavailable";
+  endpoint: string | null;
+  elapsed_ms: number | null;
+}
+
 export interface PairRequest {
   name: string;
   entry: string;
@@ -685,6 +692,8 @@ export const api = {
   tunnelCert: (server: string, host: string, email?: string) =>
     call<{ ok: boolean; error: string | null; cert: string | null; key: string | null }>("POST", "tunnels/cert", { server, host, email }),
   tunnelCheck: (body: PairRequest, signal?: AbortSignal) => call<{ entry: CheckReply; exit: CheckReply }>("POST", "tunnels/check", body, signal),
+  tunnelBackupCheck: (body: { name: string; server: string; endpoint: string; target: string }) =>
+    call<BackupReport>("POST", "tunnels/backup-check", body),
   createTunnel: (body: PairRequest) => call<{ op: string }>("POST", "tunnels", body),
   editTunnel: (body: PairRequest) => call<{ op: string }>("POST", "tunnels/edit", body),
   controlTunnel: (name: string, action: "start" | "stop" | "restart") => call<{ op: string }>("POST", "tunnels/control", { name, action }),
