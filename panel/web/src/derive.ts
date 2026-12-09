@@ -72,6 +72,27 @@ function blockedOf(probe: ProbeStatus | null, capacity: { streams: number; max: 
   return full ? "full" : "path";
 }
 
+// A healthy round may take 10 seconds, then wait 15 seconds before the next.
+const PROBE_MAX_AGE = 40;
+
+export type PathEvidence = "stale" | "unmeasured" | "stopped" | "disconnected" | "checked" | "link-only" | "retrying" | "blocked";
+
+export function pathEvidence(tunnel: Tunnel, panelLost: boolean): { state: PathEvidence; age: number | null } {
+  const age = tunnel.probe ? tunnel.probe.secs_ago + (tunnel.entry?.server.tunnel_sample_secs ?? 0) : null;
+  const evidence = (state: PathEvidence) => ({ state, age });
+  if (panelLost) return evidence("stale");
+  const sides = [tunnel.entry, tunnel.exit].filter((s): s is Side => !!s);
+  if (sides.some(({ server }) => !server.online || (server.tunnel_sample_secs ?? 0) >= PROBE_MAX_AGE)) {
+    return evidence("stale");
+  }
+  if (tunnel.state === "off") return evidence("stopped");
+  if (tunnel.state === "down") return evidence("disconnected");
+  if (!tunnel.probe || tunnel.probe.outcome === "unsupported") return evidence("unmeasured");
+  if (age !== null && age >= PROBE_MAX_AGE) return evidence("stale");
+  if (tunnel.probe.outcome === "ok") return evidence(tunnel.probe.target ? "checked" : "link-only");
+  return evidence(tunnel.blocked ? "blocked" : "retrying");
+}
+
 export function pairTunnels(servers: ServerInfo[]): Tunnel[] {
   const byName = new Map<string, { entry?: Side; exit?: Side; other: Side[] }>();
   for (const server of servers) {

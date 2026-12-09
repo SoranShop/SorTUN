@@ -346,6 +346,7 @@ export interface ServerInfo {
   addr6?: string | null;
   addr6_default?: string | null;
   seen_secs: number | null;
+  tunnel_sample_secs?: number | null;
   /** When the panel last heard from it (unix seconds), also from before the panel started. */
   last_seen?: number | null;
   /** Why its link last ended or was refused, until it connects again. */

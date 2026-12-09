@@ -304,6 +304,7 @@ mod tests {
             addr6: None,
             addr6_default: None,
             seen_secs: Some(1),
+            tunnel_sample_secs: Some(0),
             link: Some("tcpmux".into()),
             last_seen: None,
             last_error: None,

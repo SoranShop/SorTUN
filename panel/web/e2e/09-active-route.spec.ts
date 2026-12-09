@@ -134,3 +134,38 @@ test("route snapshot flags lost panel data and the shortcut focuses Bench", asyn
   await page.getByRole("button", { name: "Open benchmark" }).click();
   await expect(page.locator(".command-bench-anchor")).toBeFocused();
 });
+
+test("do not confuse agent uptime with fresh traffic, and mark recovery", async ({ page }) => {
+  let age = 1;
+  let probe: TunnelStatus["probe"] = null;
+  await page.route("**/api/servers", (route) => route.fulfill({ json: {
+    agents: true,
+    servers: [
+      { ...server, name: "Managed ingress", tunnel_sample_secs: age, tunnels: [{ ...baseTunnel, status: { ...report(primary, true), probe } }] },
+      { ...server, id: "remote", name: "Managed egress", local: false, tunnels: [{ ...baseTunnel, role: "exit", listen: primary, remote: null }] },
+    ],
+  } }));
+  await signIn(page);
+  await goTo(page, "tunnels");
+  await page.getByRole("button", { name: "route-lab", exact: true }).click();
+  const scene = page.getByRole("region", { name: "Connection at a glance" });
+  const badge = scene.locator("[data-path-health]");
+  await expect(badge).toHaveAttribute("data-path-health", "unmeasured");
+  const sample = { outcome: "ok", target: "127.0.0.1:8080", ms: 10, error: null, secs_ago: 6, fails: 0, target_fails: 0, ok_total: 1, failed_total: 0 } as const;
+
+  probe = sample;
+  await expect(badge).toHaveAttribute("data-path-health", "checked");
+  probe = { ...sample, outcome: "target_failed", target_fails: 1 };
+  await expect(badge).toHaveAttribute("data-path-health", "retrying");
+  probe = { ...probe, target_fails: 2 };
+  await expect(badge).toHaveAttribute("data-path-health", "blocked");
+  await expect(scene.getByText("New traffic blocked", { exact: true })).toBeVisible();
+
+  probe = sample;
+  await expect(badge).toHaveAttribute("data-path-health", "checked");
+  age = 35; // API answers, but the cached probe is six seconds older than the tunnel list.
+  await expect(badge).toHaveAttribute("data-path-health", "stale");
+  age = 1;
+  probe = { ...sample, target: "" };
+  await expect(badge).toHaveAttribute("data-path-health", "link-only");
+});

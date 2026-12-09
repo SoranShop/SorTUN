@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { ApiError, api, isPrivatePath } from "./api";
 import type { ServerInfo } from "./api";
-import { pairTunnels, rateParts } from "./derive";
+import { pairTunnels, pathEvidence, rateParts } from "./derive";
 import type { Tunnel, TunnelState } from "./derive";
 import { useApp } from "./store";
 import type { Live } from "./Shell";
@@ -88,7 +88,7 @@ function RenameDialog({ tunnel, onClose, onSaved }: { tunnel: Tunnel; onClose: (
   );
 }
 import { Checklist, opError, useOp } from "./ops";
-import { RouteScene } from "./RouteScene";
+import { PathBadge, RouteScene } from "./RouteScene";
 import { SpeedTest } from "./SpeedTest";
 import { BenchPanel, isV6 } from "./Benchmark";
 import type { BenchChoice } from "./Benchmark";
@@ -291,18 +291,21 @@ function ErrorWhy({ text }: { text: string }) {
 }
 
 /** What the entry side's health probe found, and how full the tunnel's connections are. */
-function HealthBlock({ tunnel }: { tunnel: Tunnel }) {
+function HealthBlock({ tunnel, live }: { tunnel: Tunnel; live: Live }) {
   const { t, num } = useApp();
   const ago = useAgo();
   const p = tunnel.probe;
+  const evidence = pathEvidence(tunnel, live.state === "lost");
   const target = p?.target || t("td.health.tunnelOnly");
   let line: ReactNode;
-  if (!p) {
+  if (evidence.state === "stale") {
+    line = <span className="warn-text">{t("command.path.stale")}</span>;
+  } else if (!p) {
     line = <span className="muted">{t("td.health.none")}</span>;
   } else if (p.outcome === "ok") {
     line = (
       <span>
-        <b className="ok">{t("td.health.ok")}</b> · <span dir="ltr">{num(p.ms ?? 0)} ms</span> · <span className="mono" dir="ltr">{target}</span>
+        <b className="ok">{t(p.target ? "command.path.checked" : "command.path.link-only")}</b> · <span dir="ltr">{num(p.ms ?? 0)} ms</span> · <span className="mono" dir="ltr">{target}</span>
       </span>
     );
   } else if (p.outcome === "target_failed") {
@@ -321,9 +324,9 @@ function HealthBlock({ tunnel }: { tunnel: Tunnel }) {
         <p className="small" aria-live="polite">
           {line}
         </p>
-        {p && p.outcome !== "unsupported" && (
+        {p && evidence.state !== "stale" && p.outcome !== "unsupported" && (
           <span className="help">
-            {t("td.health.checked", { ago: ago(p.secs_ago), ok: num(p.ok_total), failed: num(p.failed_total) })}
+            {t("td.health.checked", { ago: ago(evidence.age ?? p.secs_ago), ok: num(p.ok_total), failed: num(p.failed_total) })}
           </span>
         )}
       </div>
@@ -443,7 +446,7 @@ function TunnelPage({
               </span>
             )}
             <div className="td-tags">
-              <StateBadge state={tunnel.state} />
+              <PathBadge tunnel={tunnel} live={live} />
               {tunnel.uptime != null && (
                 <span className="tag up-for" title={t("up.title")}>
                   <Icon name="clock" size={14} />
@@ -518,7 +521,7 @@ function TunnelPage({
           </button>
         </div>
       )}
-      {tunnel.state === "up" && tunnel.blocked && (
+      {pathEvidence(tunnel, live.state === "lost").state === "blocked" && tunnel.blocked && (
         <div className="diagnosis" role="alert">
           <div className="diag-icon">
             <Icon name="alert" size={18} />
@@ -597,7 +600,7 @@ function TunnelPage({
 
         {tunnel.state === "up" && (
           <Card title={t("td.health.card")} sub={t("td.health.sub")}>
-            <HealthBlock tunnel={tunnel} />
+            <HealthBlock tunnel={tunnel} live={live} />
             <SectionGuide section="health" />
           </Card>
         )}
@@ -1045,7 +1048,7 @@ export function TunnelsPage({
                       </td>
                       <td className="c-transport num hide-sm">{num((x.entry ?? x.exit)?.tunnel.forwards.length ?? 0)}</td>
                       <td>
-                        <StateBadge state={x.state} />
+                        <PathBadge tunnel={x} live={live} />
                       </td>
                       <td className="hide-sm t-up">{x.uptime != null ? span(x.uptime) : "—"}</td>
                       <td className="rate num">

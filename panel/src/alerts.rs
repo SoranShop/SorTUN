@@ -36,6 +36,8 @@ pub const STARTUP_GRACE: i64 = 60;
 /// Failed health probes in a row (15 s apart) before a tunnel counts as letting no one
 /// through.
 const BLOCKED_AFTER: u32 = 3;
+/// Same probe evidence window used by the web panel.
+const PROBE_MAX_AGE: u64 = 40;
 /// Share of the streams in use, in tenths, at which a tunnel is told to be nearly full,
 /// and below which it may be told again.
 const BUSY_AT: u64 = 8;
@@ -440,7 +442,10 @@ impl Alerter {
         let mut blocked: HashMap<String, (String, Option<String>, Option<String>)> = HashMap::new();
         let mut healthy: HashSet<String> = HashSet::new();
         let mut fullest: HashMap<String, (u64, u64)> = HashMap::new();
-        for s in views.iter().filter(|s| s.online) {
+        for s in views
+            .iter()
+            .filter(|s| s.online && s.tunnel_sample_secs.is_some_and(|age| age < PROBE_MAX_AGE))
+        {
             for t in &s.tunnels {
                 let Some(status) = t.info.status.as_ref().filter(|st| st.peer.connected) else {
                     continue;
@@ -459,7 +464,13 @@ impl Alerter {
                 if t.info.role != "entry" {
                     continue;
                 }
-                match status.probe.as_ref().map(probe_state) {
+                let sample_age = s.tunnel_sample_secs.unwrap_or_default();
+                match status
+                    .probe
+                    .as_ref()
+                    .filter(|probe| probe.secs_ago.saturating_add(sample_age) < PROBE_MAX_AGE)
+                    .map(probe_state)
+                {
                     Some(ProbeState::Blocked { target, error }) => {
                         blocked.insert(name.clone(), (s.name.clone(), target, error));
                     }
@@ -659,6 +670,7 @@ pub(crate) mod tests {
             addr6: None,
             addr6_default: None,
             seen_secs: None,
+            tunnel_sample_secs: Some(0),
             link: None,
             last_seen: Some(1),
             last_error: None,
@@ -935,6 +947,26 @@ pub(crate) mod tests {
             secs_ago: 1,
         });
         t
+    }
+
+    #[test]
+    fn old_tunnel_probes_cannot_announce_a_failure_or_recovery() {
+        let mut a = settled();
+        let at = |outcome, age| {
+            let mut s = server("a", true, vec![probed("t", Some((outcome, 3)), (0, 100))]);
+            s.tunnel_sample_secs = Some(age);
+            [s]
+        };
+        assert!(a.step(&at(ProbeOutcome::Failed, 39), 0, R).is_empty());
+        assert!(matches!(
+            a.step(&at(ProbeOutcome::Failed, 1), 15, R).as_slice(),
+            [Notice::TunnelBlocked { .. }]
+        ));
+        assert!(a.step(&at(ProbeOutcome::Ok, 39), 30, R).is_empty());
+        assert!(matches!(
+            a.step(&at(ProbeOutcome::Ok, 1), 45, R).as_slice(),
+            [Notice::TunnelUnblocked { .. }]
+        ));
     }
 
     #[test]
