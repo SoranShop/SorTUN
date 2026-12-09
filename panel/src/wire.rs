@@ -22,6 +22,8 @@ pub enum Request {
         name: String,
         endpoint: String,
         target: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        dns: Vec<std::net::IpAddr>,
     },
     /// Who are you? `challenge` is random; a registered agent proves its key over it.
     Hello { challenge: String },

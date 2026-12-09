@@ -4,6 +4,7 @@ import type { BackupReport, Spec } from "./api";
 import type { Tunnel } from "./derive";
 import { useApp } from "./store";
 import { Card, Icon } from "./ui";
+import { BackupDnsSettings } from "./BackupDnsSettings";
 
 const supported = (spec: Spec) => spec.mode === "direct" &&
   (spec.transport === "tcpmux" || spec.transport === "auto");
@@ -53,7 +54,10 @@ export function BackupCheck({ tunnel }: { tunnel: Tunnel }) {
       const report = await api.tunnelBackupCheck({ name: tunnel.name, server: id, endpoint, target });
       setResult({ report, at: new Date() });
     } catch (e) {
-      setError(t(e instanceof ApiError && e.code === "old_agent_backup_check" ? "backupCheck.upgrade" : "backupCheck.unavailable"));
+      const code = e instanceof ApiError ? e.code : "";
+      setError(code === "old_agent_backup_dns"
+        ? (lang === "fa" ? "برای DNS خصوصی، agent ورودی را به ۳.۳.۷ یا بالاتر به‌روزرسانی کنید." : "Private DNS requires entry agent 3.3.7 or newer.")
+        : t(code === "old_agent_backup_check" ? "backupCheck.upgrade" : "backupCheck.unavailable"));
     } finally {
       setRunning(false);
     }
@@ -92,6 +96,7 @@ export function BackupCheck({ tunnel }: { tunnel: Tunnel }) {
           </div>
         </>
       )}
+      {spec && !availability && <BackupDnsSettings disabled={running} />}
       {errorLine}
       {!loading && !running && online && (error || result?.report.outcome === "changed") && (
         <button type="button" className="linklike small" onClick={() => setReload((n) => n + 1)}>{t("backupCheck.refresh")}</button>
@@ -102,6 +107,7 @@ export function BackupCheck({ tunnel }: { tunnel: Tunnel }) {
           <span className="small muted">
             {new Intl.DateTimeFormat(lang === "fa" ? "fa-IR" : "en", { timeStyle: "medium" }).format(result.at)}
             {result.report.endpoint && <> · <bdi>{result.report.endpoint}</bdi></>}
+            {result.report.dns_used && <> · DNS <bdi>{result.report.dns_used}</bdi></>}
             {!!result.report.elapsed_ms && <> · <bdi>{num(result.report.elapsed_ms)} ms</bdi></>}
           </span>
           {result.report.outcome === "ready" && <span className="small muted">{t("backupCheck.limit")}</span>}

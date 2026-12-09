@@ -401,6 +401,7 @@ export interface MuxSpec {
 }
 
 export interface BackupReport {
+  dns_used?: string;
   outcome: "ready" | "unsupported" | "changed" | "resolve_failed" | "shared_ip" | "ambiguous_ip" |
     "cannot_connect" | "target_unreachable" | "no_probe_reply" | "busy" | "unavailable";
   endpoint: string | null;
@@ -692,6 +693,8 @@ export const api = {
   tunnelCert: (server: string, host: string, email?: string) =>
     call<{ ok: boolean; error: string | null; cert: string | null; key: string | null }>("POST", "tunnels/cert", { server, host, email }),
   tunnelCheck: (body: PairRequest, signal?: AbortSignal) => call<{ entry: CheckReply; exit: CheckReply }>("POST", "tunnels/check", body, signal),
+  backupDns: (signal?: AbortSignal) => call<{ servers: string[] }>("GET", "tunnels/backup-dns", undefined, signal),
+  saveBackupDns: (servers: string[]) => call<{ servers: string[] }>("POST", "tunnels/backup-dns", { servers }),
   tunnelBackupCheck: (body: { name: string; server: string; endpoint: string; target: string }) =>
     call<BackupReport>("POST", "tunnels/backup-check", body),
   createTunnel: (body: PairRequest) => call<{ op: string }>("POST", "tunnels", body),

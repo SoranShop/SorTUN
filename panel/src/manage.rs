@@ -35,21 +35,83 @@ fn config_path(dir: &Path, name: &str) -> Result<PathBuf> {
 }
 
 /// Runs a bounded read-only check on a saved direct tunnel configuration.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct BackupEvidence {
+    #[serde(flatten)]
+    pub report: sortun::backup::Report,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dns_used: Option<std::net::IpAddr>,
+}
+
 pub async fn backup_check(
     dir: &Path,
     name: &str,
     endpoint: &str,
     target: &str,
-) -> sortun::backup::Report {
+    dns: &[std::net::IpAddr],
+) -> BackupEvidence {
     use sortun::backup::{Outcome, Report};
+    let plain = |report| BackupEvidence {
+        report,
+        dns_used: None,
+    };
     static ACTIVE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
     let Ok(_slot) = ACTIVE.try_acquire() else {
-        return Report::new(Outcome::Busy);
+        return plain(Report::new(Outcome::Busy));
     };
     let Ok(config) = config_path(dir, name).and_then(|path| Config::load(&path)) else {
-        return Report::new(Outcome::Unavailable);
+        return plain(Report::new(Outcome::Unavailable));
     };
-    sortun::backup::check(&config, endpoint, target).await
+    if dns.is_empty() {
+        return plain(sortun::backup::check(&config, endpoint, target).await);
+    }
+    if !crate::private_dns::validate(dns) {
+        return plain(Report::new(Outcome::ResolveFailed));
+    }
+    let Some(primary) = config.tunnel.remote.as_deref() else {
+        return plain(Report::new(Outcome::Unavailable));
+    };
+    // Reject stale or unsupported requests before emitting any DNS lookups.
+    if config.role != sortun::config::Role::Entry
+        || config.mode != sortun::config::Mode::Direct
+        || !config.mux().enabled
+        || !matches!(
+            config.tunnel.transport,
+            sortun::config::TransportKind::Tcpmux | sortun::config::TransportKind::Auto
+        )
+        || config.tunnel.relay.is_some()
+    {
+        return plain(Report::new(Outcome::Unsupported));
+    }
+    if !config.tunnel.fallback.iter().any(|a| a == endpoint)
+        || !config
+            .forward
+            .iter()
+            .any(|f| f.protocol.has_tcp() && f.target == target)
+    {
+        return plain(Report::new(Outcome::Changed));
+    }
+    let sample = if endpoint.parse::<std::net::SocketAddr>().is_err() {
+        endpoint
+    } else if primary.parse::<std::net::SocketAddr>().is_err() {
+        primary
+    } else {
+        return plain(sortun::backup::check(&config, endpoint, target).await);
+    };
+    for dns_used in crate::private_dns::rank(dns, sample).await {
+        let server = std::net::SocketAddr::new(dns_used, 53);
+        let report = sortun::backup::check_with_resolver(&config, endpoint, target, |addr| {
+            crate::private_dns::resolve(server, addr)
+        })
+        .await;
+        if report.outcome != Outcome::ResolveFailed {
+            return BackupEvidence {
+                report,
+                dns_used: Some(dns_used),
+            };
+        }
+    }
+    plain(Report::new(Outcome::ResolveFailed))
 }
 
 /// The token a config already holds.

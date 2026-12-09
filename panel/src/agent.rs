@@ -422,9 +422,10 @@ impl Agent {
                 name,
                 endpoint,
                 target,
+                dns,
             } => {
                 let dir = self.config().sortun_dir;
-                to_json(&manage::backup_check(&dir, &name, &endpoint, &target).await)
+                to_json(&manage::backup_check(&dir, &name, &endpoint, &target, &dns).await)
             }
             Request::TunnelGet { name } => {
                 let dir = self.config().sortun_dir;

@@ -926,8 +926,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "simple-dns"
+version = "0.13.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8aea2b78df6bbe38fb98d2c8140ada65fb63a314246a0c38626140dd21c69ff7"
+dependencies = [
+ "bitflags",
+]
+
+[[package]]
 name = "sortun"
-version = "3.3.6"
+version = "3.3.7"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -961,7 +970,7 @@ dependencies = [
 
 [[package]]
 name = "sortun-panel"
-version = "3.3.6"
+version = "3.3.7"
 dependencies = [
  "anyhow",
  "argon2",
@@ -981,6 +990,7 @@ dependencies = [
  "rust-embed",
  "serde",
  "serde_json",
+ "simple-dns",
  "tar",
  "tempfile",
  "tokio",

@@ -158,6 +158,8 @@ Open a direct TCPMux tunnel (or direct Auto), then **Tools → Test backup desti
 
 If the active TCPMux path breaks, connections already using that path may drop. Reconnecting clients can use the configured standby if it is reachable. To measure this on your own network, test new application traffic after a controlled interruption in a test environment, not on a production tunnel.
 
+**Private DNS for backup checks:** save up to three approved private resolver IPs in Tools. The entry agent tests direct records and reports the resolver used for this check. Non-answering resolvers are not selected; it does not silently fall back to the system DNS. Leave the list empty to use the system resolver. This does not adjust the host, switch an active tunnel or support CNAME-only answers.
+
 ## 6. Private networks
 
 *Networks* makes private addresses between your servers (over GRE or VXLAN) that are never repeated, so a
