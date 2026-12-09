@@ -28,6 +28,8 @@ pub struct PairRequest {
     pub exit: String,
     pub mode: String,
     pub transport: String,
+    #[serde(default)]
+    pub auto_order: Vec<String>,
     pub profile: Option<String>,
     /// The address the accepting side listens on, e.g. `0.0.0.0:3080`.
     pub listen: String,
@@ -101,6 +103,11 @@ impl PairRequest {
             role: role.to_owned(),
             mode: self.mode.clone(),
             transport: self.transport.clone(),
+            auto_order: if accepts {
+                Vec::new()
+            } else {
+                self.auto_order.clone()
+            },
             profile: self.profile.clone(),
             listen: accepts.then(|| self.listen.clone()),
             remote: (!accepts).then(|| self.dial.clone()),
@@ -246,7 +253,8 @@ impl PairRequest {
     }
 
     fn require_new_enough(&self, hub: &Hub) -> Result<()> {
-        let anything_new = self.uses_external_relay()
+        let anything_new = !self.auto_order.is_empty()
+            || self.uses_external_relay()
             || self.needs_new_servers()
             || self.uses_fast_failover()
             || self.chosen_encryption().is_some()
@@ -268,6 +276,9 @@ impl PairRequest {
 
     /// [`Self::require_new_enough`] for one of the two servers.
     fn require_version(&self, id: &str, version: &str) -> Result<()> {
+        if !self.auto_order.is_empty() && !version_at_least(version, (3, 3, 5)) {
+            bail!("old_agent_auto_order:{id}:{version}");
+        }
         if self.uses_external_relay() && !version_at_least(version, (3, 3, 0)) {
             bail!("old_agent_external_relay:{id}:{version}");
         }
@@ -337,6 +348,12 @@ impl PairRequest {
         }
         if !matches!(self.mode.as_str(), "reverse" | "direct") {
             bail!("bad_mode");
+        }
+        if !self.auto_order.is_empty() {
+            if self.transport != "auto" {
+                bail!("bad_auto_order");
+            }
+            sortun::auto_transport_order(&self.auto_order)?;
         }
         if let Some(e) = &self.encryption {
             if !matches!(
@@ -1453,6 +1470,7 @@ mod tests {
             (
                 server.to_owned(),
                 TunnelInfo {
+                    auto_order: Vec::new(),
                     name: "t".into(),
                     role: role.into(),
                     mode: "reverse".into(),
@@ -1469,6 +1487,7 @@ mod tests {
             )
         };
         let to = |entry: &str, exit: &str| PairRequest {
+            auto_order: Vec::new(),
             name: "t".into(),
             entry: entry.into(),
             exit: exit.into(),
@@ -1527,6 +1546,7 @@ mod tests {
     #[test]
     fn a_cipher_must_be_one_the_core_knows_and_not_on_quic() {
         let req = |transport: &str, enc: Option<&str>| PairRequest {
+            auto_order: Vec::new(),
             name: "t".into(),
             entry: "a".into(),
             exit: "b".into(),
@@ -1592,6 +1612,7 @@ mod tests {
     #[test]
     fn sealed_quic_is_for_quic_only_and_needs_a_new_agent() {
         let req = |transport: &str, obfs: bool| PairRequest {
+            auto_order: Vec::new(),
             name: "t".into(),
             entry: "a".into(),
             exit: "b".into(),
@@ -1636,6 +1657,7 @@ mod tests {
     #[test]
     fn the_per_address_limit_goes_to_the_entry_side_and_needs_2_4() {
         let req = |limit: Option<u32>, max_streams: Option<u32>| PairRequest {
+            auto_order: Vec::new(),
             name: "t".into(),
             entry: "a".into(),
             exit: "b".into(),
@@ -1687,6 +1709,7 @@ mod tests {
     #[test]
     fn the_udp_flow_limit_goes_to_the_entry_side_and_needs_the_release_that_writes_it() {
         let req = |flows: Option<u32>| PairRequest {
+            auto_order: Vec::new(),
             name: "t".into(),
             entry: "a".into(),
             exit: "b".into(),
@@ -1771,6 +1794,7 @@ mod tests {
     #[test]
     fn the_proxy_header_goes_to_the_entry_side_and_needs_2_5_on_both() {
         let req = |proxy: Option<&str>| PairRequest {
+            auto_order: Vec::new(),
             name: "t".into(),
             entry: "a".into(),
             exit: "b".into(),
@@ -1834,6 +1858,7 @@ mod tests {
     #[test]
     fn auto_and_mux_settings_need_new_servers() {
         let req = |transport: &str, mux: Option<crate::wire::MuxSpec>| PairRequest {
+            auto_order: Vec::new(),
             name: "t".into(),
             entry: "a".into(),
             exit: "b".into(),
@@ -1897,6 +1922,7 @@ mod tests {
     #[test]
     fn a_real_certificate_is_checked_against_the_name_it_was_issued_for() {
         let req = |sni: Option<&str>, ws_host: Option<&str>, real: bool| PairRequest {
+            auto_order: Vec::new(),
             name: "t".into(),
             entry: "a".into(),
             exit: "b".into(),

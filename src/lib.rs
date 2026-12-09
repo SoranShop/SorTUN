@@ -14,6 +14,7 @@ pub mod session;
 pub mod transport;
 
 mod auto;
+pub use auto::ordered_kinds as auto_transport_order;
 mod channel;
 mod entry;
 mod exit;

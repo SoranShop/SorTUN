@@ -124,6 +124,7 @@ export interface TunnelInfo {
   role: string;
   mode: string;
   transport: string;
+  auto_order?: string[];
   profile: string;
   /** The tunnel's cipher setting; empty from an older agent. */
   encryption?: string;
@@ -405,6 +406,7 @@ export interface PairRequest {
   exit: string;
   mode: string;
   transport: string;
+  auto_order?: string[];
   profile?: string;
   listen: string;
   dial: string;
@@ -444,6 +446,7 @@ export interface Spec {
   role: string;
   mode: string;
   transport: string;
+  auto_order?: string[];
   profile?: string;
   listen?: string;
   remote?: string;

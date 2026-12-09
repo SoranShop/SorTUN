@@ -19,6 +19,7 @@ import { useNetworks } from "./Networks";
 import { MUX_OPTIONAL, TRANSPORTS, RELAY_NAMES, joinTransport, splitTransport } from "./transport";
 import { PROFILES, addressesOf, hostOf, parsePorts, portOf } from "./Wizard";
 import { Choice, More, noteOf, pairOf } from "./Choice";
+import { autoLabel, autoScope } from "./auto-order";
 import { benchLabel, isV6 } from "./Benchmark";
 import type { BenchChoice } from "./Benchmark";
 import { fallbackList } from "./fallback";
@@ -30,6 +31,7 @@ function specOf(name: string, info: TunnelInfo): Spec {
     role: info.role,
     mode: info.mode,
     transport: info.transport,
+    auto_order: info.auto_order,
     profile: info.profile,
     listen: info.listen ?? undefined,
     remote: info.remote ?? undefined,
@@ -56,6 +58,7 @@ export function TunnelEdit({ tunnel, servers, preset, onBack }: { tunnel: Tunnel
   const [retry, setRetry] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [mode, setMode] = useState("reverse");
+  const [plan, setPlan] = useState<{ order: string[]; scope: string }>();
   const [transport, setTransport] = useState("tcp");
   const [muxOn, setMuxOn] = useState(true);
   const [profile, setProfile] = useState("balanced");
@@ -133,6 +136,10 @@ export function TunnelEdit({ tunnel, servers, preset, onBack }: { tunnel: Tunnel
         if (!alive) return;
         const acc = a.mode === "reverse" ? a : b;
         const dia = a.mode === "reverse" ? b : a;
+        setPlan(dia.auto_order?.length ? {
+          order: dia.auto_order,
+          scope: autoScope(wasEntry, wasExit, a.mode, a.profile ?? "balanced", hostOf(dia.remote), "", portOf(acc.listen)),
+        } : undefined);
         setMode(a.mode);
         const split = splitTransport(a.transport || b.transport, a.mux ?? b.mux);
         setTransport(split.transport);
@@ -186,7 +193,12 @@ export function TunnelEdit({ tunnel, servers, preset, onBack }: { tunnel: Tunnel
   useEffect(() => {
     if (loadedHost === null || !netsLoaded || netReady) return;
     const link = linkWithAddress(links, loadedHost);
-    if (link) setNetId(link.network);
+    if (link) {
+      setNetId(link.network);
+      setPlan((current) => current && {
+        ...current, scope: autoScope(entry, exit, mode, profile, dialHost, link.network, listenPort),
+      });
+    }
     setNetReady(true);
   }, [loadedHost, netsLoaded, netReady, links]);
 
@@ -232,12 +244,14 @@ export function TunnelEdit({ tunnel, servers, preset, onBack }: { tunnel: Tunnel
   const stuck = away.filter((id) => id === entry || id === exit);
 
   const muxSpec = muxToSpec(mux);
+  const autoOrder = transport === "auto" && plan?.scope === autoScope(entry, exit, mode, profile, dialHost, netId, listenPort) ? plan.order : undefined;
   const request = (): PairRequest => ({
     name: tunnel.name,
     entry,
     exit,
     mode,
     transport: joinTransport(transport, muxOn).core,
+    auto_order: autoOrder,
     profile,
     listen: `${listenHost}:${listenPort}`,
     dial: `${dialHost.includes(":") && !dialHost.startsWith("[") ? `[${dialHost}]` : dialHost}:${listenPort}`,
@@ -281,6 +295,9 @@ export function TunnelEdit({ tunnel, servers, preset, onBack }: { tunnel: Tunnel
   useEffect(() => {
     if (!preset || presetDone || !initial || blocked) return;
     if (preset.mode !== mode) refit(preset.mode === "reverse" ? entry : exit);
+    setPlan(preset.autoOrder && preset.host ? {
+      order: preset.autoOrder, scope: autoScope(entry, exit, preset.mode, profile, preset.host, "", listenPort),
+    } : undefined);
     setMode(preset.mode);
     setTransport(preset.transport === "tcpmux" ? "tcp" : preset.transport);
     setMuxOn(true);
@@ -441,6 +458,10 @@ export function TunnelEdit({ tunnel, servers, preset, onBack }: { tunnel: Tunnel
           <fieldset className="card edit-sec" disabled={locked}>
             <legend>{t("te.how")}</legend>
             <Choice label={t("wz.modeLabel")} value={mode} options={[["reverse", t("wz.mode.reverse")], ["direct", t("wz.mode.direct")]]} onChange={setMode} hint={t(`wz.mode.${mode}.d`)} />
+            {autoOrder && <div className="auto-selection"><Icon name="bolt" size={16} />
+              <span>{t("autoFit.saved")} <bdi>{autoOrder.map(autoLabel).join(" → ")}</bdi></span>
+              <button type="button" className="linklike small" onClick={() => setPlan(undefined)}>{t("autoFit.clear")}</button>
+            </div>}
             <Choice label={t("wz.transport")} mono value={transport} options={TRANSPORTS.map((x) => [x, RELAY_NAMES[x] ?? x])} onChange={setTransport} hint={t(`wz.tr.${transport}`)}>
               {joinTransport(transport, muxOn).core !== tunnel.transport && <span className="help warn-text">{t("te.transportChange")}</span>}
             </Choice>

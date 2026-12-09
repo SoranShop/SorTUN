@@ -639,6 +639,7 @@ pub(crate) mod tests {
     fn tunnel(name: &str, role: &str, up: Option<bool>) -> TunnelView {
         TunnelView {
             info: TunnelInfo {
+                auto_order: Vec::new(),
                 name: name.into(),
                 role: role.into(),
                 mode: "reverse".into(),

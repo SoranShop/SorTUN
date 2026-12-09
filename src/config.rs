@@ -179,6 +179,9 @@ pub struct TunnelConfig {
     pub transport: TransportKind,
     /// Optional TCP forwarding engine on the accepting server. Both sides retain the label.
     pub relay: Option<crate::external_relay::RelayEngine>,
+    /// Preferred dialing order for Auto. Omitted transports remain available after these.
+    #[serde(default)]
+    pub auto_order: Vec<String>,
     /// Address to listen on for tunnel connections (entry in reverse mode, exit in direct mode).
     pub listen: Option<String>,
     /// Address of the other side (exit in reverse mode, entry in direct mode).
@@ -1029,6 +1032,12 @@ impl Config {
     }
 
     pub fn validate(&self) -> Result<()> {
+        if !self.tunnel.auto_order.is_empty() {
+            if self.tunnel.transport != TransportKind::Auto || self.is_acceptor() {
+                bail!("tunnel.auto_order is only for the dialing side of an Auto tunnel");
+            }
+            crate::auto::ordered_kinds(&self.tunnel.auto_order)?;
+        }
         let built_without = match self.tunnel.transport {
             TransportKind::Quic if !cfg!(feature = "quic") => Some("quic"),
             TransportKind::Kcp if !cfg!(feature = "kcp") => Some("kcp"),

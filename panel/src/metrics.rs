@@ -328,6 +328,7 @@ mod tests {
             ip6: None,
             tunnels: vec![TunnelView {
                 info: TunnelInfo {
+                    auto_order: Vec::new(),
                     name: "web".into(),
                     role: "exit".into(),
                     mode: "reverse".into(),

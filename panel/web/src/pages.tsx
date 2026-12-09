@@ -1,3 +1,4 @@
+import { autoLabel } from "./auto-order";
 import { OpsOverview } from "./OpsOverview";
 import { SectionGuide } from "./SectionGuide";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -297,6 +298,8 @@ export function MapPage({
                         <small className="t-route">
                           {x.paired ? <><bdi>{x.entry!.server.name}</bdi><Icon name="arrow" size={12} /><bdi>{x.exit!.server.name}</bdi></> : t("t.oneSide")}
                         </small>
+                        {x.transport === "auto" && healthOf(x.name) === "checked" && x.via &&
+                          <span className="topology-auto-tag" dir="ltr">Auto · {autoLabel(x.via)}</span>}
                       </span>
                       <span className={`topology-route-health ${tone}`}>
                         {tone === "up" ? <bdi>{num(r.value, r.decimals)} {r.unit}</bdi> : t(`command.path.${healthOf(x.name)}`)}

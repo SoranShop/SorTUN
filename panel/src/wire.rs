@@ -290,6 +290,8 @@ pub struct Spec {
     pub role: String,
     pub mode: String,
     pub transport: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub auto_order: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -558,6 +560,8 @@ pub struct TunnelInfo {
     pub mode: String,
     pub transport: String,
     pub profile: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub auto_order: Vec<String>,
     /// The tunnel's `encryption` setting (`auto`, `aes-256-gcm`, `chacha20-poly1305`, `none`);
     /// empty from an agent that does not say.
     #[serde(default)]
