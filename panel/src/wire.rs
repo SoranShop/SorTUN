@@ -17,6 +17,12 @@ pub const MAX_REPLY: usize = 4 * 1024 * 1024;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Request {
+    /// Test only the exact destination and TCP target already saved on this entry.
+    TunnelBackupCheck {
+        name: String,
+        endpoint: String,
+        target: String,
+    },
     /// Who are you? `challenge` is random; a registered agent proves its key over it.
     Hello { challenge: String },
     /// A new agent's identity: keep it and use it from now on.

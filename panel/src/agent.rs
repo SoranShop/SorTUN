@@ -418,6 +418,14 @@ impl Agent {
                     },
                 })
             }
+            Request::TunnelBackupCheck {
+                name,
+                endpoint,
+                target,
+            } => {
+                let dir = self.config().sortun_dir;
+                to_json(&manage::backup_check(&dir, &name, &endpoint, &target).await)
+            }
             Request::TunnelGet { name } => {
                 let dir = self.config().sortun_dir;
                 match manage::get(&dir, &name) {

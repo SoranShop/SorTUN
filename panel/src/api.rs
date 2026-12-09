@@ -13,6 +13,7 @@
 #![allow(clippy::result_large_err)]
 
 use std::net::SocketAddr;
+use std::time::Duration;
 
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Extension, Query, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
@@ -62,6 +63,7 @@ pub fn routes() -> Router<AppState> {
             post(tunnel_edit).layer(DefaultBodyLimit::max(128 * 1024)),
         )
         .route("/api/tunnels/control", post(tunnel_control))
+        .route("/api/tunnels/backup-check", post(tunnel_backup_check))
         .route("/api/tunnels/label", post(label_tunnel))
         .route("/api/tunnels/order", post(order_tunnels))
         .route("/api/tunnels/delete", post(tunnel_delete))
@@ -1308,6 +1310,63 @@ fn pair_error(e: anyhow::Error) -> Response {
         // A server a tunnel is to move to must be connected: the page says which.
         _ if code.starts_with("offline:") => error(StatusCode::CONFLICT, &code),
         _ => internal(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct BackupCheckBody {
+    name: String,
+    server: String,
+    endpoint: String,
+    target: String,
+}
+
+async fn tunnel_backup_check(
+    State(state): State<AppState>,
+    peer: Peer,
+    headers: HeaderMap,
+    Json(body): Json<BackupCheckBody>,
+) -> Response {
+    let me = match authenticate(&state, &headers, true) {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    if !crate::manage::valid_name(&body.name)
+        || body.endpoint.is_empty()
+        || body.endpoint.len() > 270
+        || body.target.is_empty()
+        || body.target.len() > 270
+    {
+        return error(StatusCode::BAD_REQUEST, "bad_backup_check");
+    }
+    let servers = match state.hub.snapshot() {
+        Ok(s) => s,
+        Err(e) => return internal(e),
+    };
+    let Some(server) = servers.iter().find(|s| s.id == body.server && s.online) else {
+        return error(StatusCode::CONFLICT, "server_offline");
+    };
+    if !pair::version_at_least(&server.version, (3, 3, 6)) {
+        return error(StatusCode::CONFLICT, "old_agent_backup_check");
+    }
+    audit(
+        &state,
+        &format!("session {}", me.id),
+        &ip_of(&peer),
+        &format!("ran a backup TCP check on {}", body.name),
+    );
+    let req = crate::wire::Request::TunnelBackupCheck {
+        name: body.name,
+        endpoint: body.endpoint,
+        target: body.target,
+    };
+    match state
+        .hub
+        .ask_as_within::<sortun::backup::Report>(&body.server, &req, Duration::from_secs(12))
+        .await
+    {
+        Ok(result) => reply(StatusCode::OK, json!(result)),
+        Err(_) => error(StatusCode::BAD_GATEWAY, "backup_agent_unavailable"),
     }
 }
 

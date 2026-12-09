@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.3.6 (unreleased)
+
+- Tools → Test backup destination checks a saved direct TCPMux destination (including TCPMux in direct Auto), without restarting or switching the live tunnel. It rejects shared IPs and checks whether a selected configured TCP service accepts a connection through an authenticated standby session. This is a point-in-time TCP check, not an application health or server independence guarantee.
+
 ## 3.3.5 (unreleased)
 
 - A recent, completed full benchmark can seed the starting transport order of an Auto tunnel. Only measured TCPMux, KCP and WS for the same pair, direction, profile and destination address qualify. Less packet loss takes precedence over the slower of upload and download speeds. Test ports can differ from live ports; the panel shows the ports it actually measured.

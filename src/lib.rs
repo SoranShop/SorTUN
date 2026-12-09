@@ -1,6 +1,7 @@
 //! SorTUN: a high-performance, resource-efficient tunnel core.
 
 pub mod allocator;
+pub mod backup;
 pub mod bench;
 pub mod config;
 pub mod control;

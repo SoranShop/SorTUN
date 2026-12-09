@@ -927,7 +927,7 @@ dependencies = [
 
 [[package]]
 name = "sortun"
-version = "3.3.5"
+version = "3.3.6"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -961,7 +961,7 @@ dependencies = [
 
 [[package]]
 name = "sortun-panel"
-version = "3.3.5"
+version = "3.3.6"
 dependencies = [
  "anyhow",
  "argon2",
