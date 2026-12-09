@@ -30,6 +30,8 @@ Open **Servers**, then **Add server**.
 
 The new server opens no port: it connects to the panel. Codes work once, for 10 minutes.
 
+**Servers → Check name resolution → Check all servers** runs a fixed lookup from the panel and each connected agent (3.3.7+). It installs nothing and changes neither services nor tunnels. An agent that cannot be reached is reported separately. A system cache can answer: this test does not prove that an uncached DNS query reached an upstream resolver or that a user connection crosses a tunnel.
+
 ## 3. Make your first tunnel
 
 Open **Tunnels**, then **New tunnel**. The wizard asks five short things and explains the choice you make:

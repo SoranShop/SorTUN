@@ -3,6 +3,7 @@
 ## 3.3.7 (unreleased)
 
 - Backup check can save a panel-wide allowlist of private DNS IPs and choose a responsive resolver from the entry agent. Active tunnels and system DNS are untouched.
+- Servers → Check name resolution asks the panel and connected agents to resolve a fixed SorTUN hostname without SSH, service changes, or traffic checks. Offline/older agents remain explicitly unverified.
 
 ## 3.3.6 (unreleased)
 

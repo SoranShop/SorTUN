@@ -613,6 +613,12 @@ export type TelegramChange = Partial<
   Pick<TelegramView, "enabled" | "lang" | "servers" | "tunnels" | "server_grace" | "tunnel_grace" | "digest_hours" | "api_base" | "proxy" | "connect_via">
 > & { token?: string; remove_token?: boolean };
 
+export type ResolverReport = {
+  name: string;
+  outcome: "resolved" | "failed" | "timed_out" | "busy";
+  elapsed_ms: number;
+};
+
 export class ApiError extends Error {
   status: number;
   code: string;
@@ -704,6 +710,7 @@ export const api = {
   tunnelSpec: (server: string, name: string) =>
     call<Spec>("GET", `tunnel?server=${encodeURIComponent(server)}&name=${encodeURIComponent(name)}`),
   op: (id: string) => call<Op>("GET", `op?id=${encodeURIComponent(id)}`),
+  resolverCheck: (server: string, signal?: AbortSignal) => call<ResolverReport>("POST", "servers/resolver-check", { server }, signal),
   ports: (server: string, signal?: AbortSignal) => call<{ ports: PortOwner[] }>("GET", `ports?server=${encodeURIComponent(server)}`, undefined, signal),
   history: (key: string, range: string) => call<{ points: [number, number][] }>("GET", `history?key=${encodeURIComponent(key)}&range=${range}`),
   events: (limit = 100) => call<{ events: EventRow[] }>("GET", `events?limit=${limit}`),

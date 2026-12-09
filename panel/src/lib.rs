@@ -26,6 +26,7 @@ pub mod netops;
 pub mod networks;
 pub mod pair;
 mod private_dns;
+pub mod resolver_check;
 pub mod reverse;
 pub mod schedule;
 pub mod sign;

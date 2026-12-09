@@ -31,6 +31,8 @@ pub enum Request {
     Enroll { id: String, key: String },
     /// CPU, memory, network, uptime, load.
     Health,
+    /// Local system name resolution for one fixed SorTUN hostname.
+    ResolverCheck,
     /// The tunnels on this server (the `/etc/sortun/*.toml` files) and their state.
     Tunnels,
     /// Is this tunnel spec valid here, and are its ports free?
