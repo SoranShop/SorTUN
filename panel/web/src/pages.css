@@ -255,6 +255,7 @@ pre.notes { max-height: 240px; overflow: auto; white-space: pre-wrap; }
 [dir="rtl"] .t-row > svg { transform: scaleX(-1); }
 .t-mark { width: 4px; height: 32px; border-radius: 3px; background: var(--line-strong); }
 .t-mark.up { background: var(--water); box-shadow: 0 0 12px -2px var(--water); }
+.t-mark.warn { background: var(--warn); }
 .t-mark.down { background: var(--danger); }
 .t-main { display: grid; gap: 1px; min-width: 0; }
 .t-name { font-weight: 600; font-size: var(--fs-md); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1700,6 +1701,14 @@ label.sp-opt { display: inline-flex; align-items: center; gap: var(--sp-2); min-
 .command-bridge::after { inset-inline-start: 100%; }
 .command-route:not([data-state="up"]) .command-bridge, .command-route:not([data-state="up"]) .command-bridge::before, .command-route:not([data-state="up"]) .command-bridge::after { border-color: var(--line-strong); }
 .command-route:not([data-state="up"]) .command-bridge::before, .command-route:not([data-state="up"]) .command-bridge::after { border-top-style: dashed; }
+.command-bridge .pill { white-space: normal; justify-content: center; max-width: 100%; }
+.command-route:is([data-evidence="stale"], [data-evidence="retrying"], [data-evidence="unmeasured"], [data-evidence="link-only"]) .command-bridge,
+.command-route:is([data-evidence="stale"], [data-evidence="retrying"], [data-evidence="unmeasured"], [data-evidence="link-only"]) .command-bridge::before,
+.command-route:is([data-evidence="stale"], [data-evidence="retrying"], [data-evidence="unmeasured"], [data-evidence="link-only"]) .command-bridge::after { border-color: var(--warn); }
+.command-route[data-evidence="blocked"] .command-bridge,
+.command-route[data-evidence="blocked"] .command-bridge::before,
+.command-route[data-evidence="blocked"] .command-bridge::after { border-color: var(--danger); }
+
 .command-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); margin: 0; }
 .command-metrics > div { padding: var(--sp-2) var(--sp-3); border-block-start: 1px solid var(--line-strong); }
 .command-metrics dt { color: var(--text-2); font-size: var(--fs-xs); }

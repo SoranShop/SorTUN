@@ -504,6 +504,7 @@ kbd {
 .state-bar { display: flex; gap: 3px; height: 6px; margin-top: 7px; border-radius: 3px; overflow: hidden; }
 .state-bar i { display: block; height: 100%; min-width: 6px; border-radius: 2px; }
 .state-bar i.up { background: var(--water); }
+.state-bar i.warn { background: var(--warn); }
 .state-bar i.down { background: var(--danger); }
 .state-bar i.off { background: var(--line-strong); }
 

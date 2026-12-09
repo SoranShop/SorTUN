@@ -610,6 +610,8 @@ async fn wait_connected(hub: &Hub, req: &PairRequest, limit: Duration) -> Result
                 } else if let Some(err) = &status.peer.last_error {
                     last = err.text.clone();
                 }
+            } else if t.active == Some(true) && last.is_empty() {
+                last = "the tunnel service is running but has not reported its status".into();
             }
         }
         if connected == 2 {

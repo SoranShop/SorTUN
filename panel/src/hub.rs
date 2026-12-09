@@ -146,6 +146,8 @@ pub struct ServerView {
     pub addr6: Option<String>,
     pub addr6_default: Option<String>,
     pub seen_secs: Option<u64>,
+    /// Age of the last successful tunnel list, separate from agent health.
+    pub tunnel_sample_secs: Option<u64>,
     /// The transport its agent's link uses now (`tcpmux`, `kcp`, `wss` or `quic`); none for the panel's
     /// own server and for one that is offline.
     pub link: Option<String>,
@@ -250,6 +252,7 @@ enum Spent {
 struct Live {
     online: bool,
     seen: Option<Instant>,
+    tunnel_sample: Option<Instant>,
     hostname: String,
     version: String,
     arch: String,
@@ -1831,7 +1834,6 @@ impl Hub {
 
     /// Asks the agent for its state every [`POLL`] until the link ends.
     async fn poll(&self, id: &str, session: &Arc<Session>) -> Result<()> {
-        let mut tunnels: Vec<TunnelInfo> = Vec::new();
         let mut late = 0u32;
         loop {
             let health: Health =
@@ -1839,10 +1841,10 @@ impl Hub {
             // The list of tunnels is the slow request (every daemon is asked). One that
             // comes late is no reason to drop a link that answers everything else: the
             // last list stays, and only a few in a row end the link.
-            match request_on(session, &Request::Tunnels).await {
+            let tunnels = match request_on(session, &Request::Tunnels).await {
                 Ok(raw) => {
-                    tunnels = serde_json::from_slice(&raw)?;
                     late = 0;
+                    Some(serde_json::from_slice(&raw)?)
                 }
                 Err(e) => {
                     late += 1;
@@ -1850,9 +1852,10 @@ impl Hub {
                         return Err(e);
                     }
                     debug!(server = %id, error = %e, "the tunnel list came late");
+                    None
                 }
-            }
-            self.update(id, Some(health), tunnels.clone());
+            };
+            self.update(id, Some(health), tunnels);
             let _ = self.db.conn().execute(
                 "UPDATE servers SET last_seen = ?2 WHERE id = ?1",
                 params![id, now()],
@@ -1881,7 +1884,7 @@ impl Hub {
             .collect()
     }
 
-    fn update(&self, id: &str, health: Option<Health>, tunnels: Vec<TunnelInfo>) {
+    fn update(&self, id: &str, health: Option<Health>, tunnels: Option<Vec<TunnelInfo>>) {
         let mut live = self.live();
         let entry = live.entry(id.to_owned()).or_default();
         let t = Instant::now();
@@ -1911,11 +1914,16 @@ impl Hub {
                 self.usage.record_server(id, at, h.uptime_secs, net);
             }
         }
-        // Agents before the network card totals: Ethernet, as nearly every server has.
         let link_header = health
             .as_ref()
             .and_then(|h| h.net)
             .map_or(14, |n| n.link_header);
+        entry.health = health;
+        // A responsive agent can have a stale tunnel list. Keep the last reading,
+        // but do not record it as new traffic or fresh evidence.
+        let Some(tunnels) = tunnels else { return };
+        entry.tunnel_sample = Some(t);
+        // Agents before the network card totals: Ethernet, as nearly every server has.
         let encaps = if tunnels.iter().any(|i| i.status.is_some()) {
             self.link_encaps(id)
         } else {
@@ -1928,7 +1936,6 @@ impl Hub {
                     .record_side(&info.name, id, at, status, link_header, encap);
             }
         }
-        entry.health = health;
         entry.tunnels = tunnels
             .into_iter()
             .map(|info| {
@@ -2022,7 +2029,7 @@ impl Hub {
                 entry.version = crate::version().to_owned();
                 entry.arch = std::env::consts::ARCH.to_owned();
             }
-            self.update(LOCAL, Some(health), tunnels);
+            self.update(LOCAL, Some(health), Some(tunnels));
             // The first sync went with the address this server had last; now it knows its own.
             if round == 1 {
                 if let Err(e) = self.net_sync(LOCAL).await {
@@ -2098,6 +2105,9 @@ impl Hub {
                 addr6: None,
                 addr6_default: None,
                 seen_secs: l.and_then(|l| l.seen).map(|s| s.elapsed().as_secs()),
+                tunnel_sample_secs: l
+                    .and_then(|l| l.tunnel_sample)
+                    .map(|s| s.elapsed().as_secs()),
                 link: l
                     .filter(|l| l.online)
                     .and_then(|l| l.link)
@@ -2232,6 +2242,29 @@ mod tests {
             ip6: ip6.map(str::to_owned),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn management_health_cannot_refresh_an_old_tunnel_sample() {
+        let hub = Hub::new(
+            Db::in_memory().unwrap(),
+            std::env::temp_dir().join("sortun-none"),
+        );
+        hub.update(LOCAL, Some(health(None, None)), Some(Vec::new()));
+        let older = Instant::now() - Duration::from_secs(41);
+        {
+            let mut live = hub.live();
+            let entry = live.get_mut(LOCAL).unwrap();
+            entry.tunnel_sample = Some(older);
+            entry.online = true;
+        }
+        hub.update(LOCAL, Some(health(None, None)), None);
+        let sample = hub.snapshot().unwrap().remove(0);
+        assert!(sample.online);
+        assert!(sample.seen_secs.unwrap() < 5);
+        assert!(sample.tunnel_sample_secs.unwrap() >= 41);
+        hub.update(LOCAL, None, Some(Vec::new()));
+        assert!(hub.snapshot().unwrap()[0].tunnel_sample_secs.unwrap() < 5);
     }
 
     #[test]
