@@ -17,6 +17,11 @@ fs.mkdirSync(panel, { recursive: true });
 cp(path.join(repo, "panel/web/src/tokens.css"), path.join(panel, "tokens.css"));
 cp(path.join(repo, "panel/web/src/fonts"), path.join(panel, "fonts"));
 
+// The site redistributes the same Persian font as the panel.
+const licences = path.join(site, "public/licenses");
+fs.mkdirSync(licences, { recursive: true });
+cp(path.join(repo, "panel/web/public/licenses/Vazirmatn-OFL.txt"), path.join(licences, "Vazirmatn-OFL.txt"));
+
 // The panel's drawing helpers, which the hero scene shares with the panel's own scenes.
 const scripts = path.join(site, "src/scripts/panel");
 rm(scripts);

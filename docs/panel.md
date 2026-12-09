@@ -265,6 +265,8 @@ and forgets it. So *a new token* cannot be undone if it fails half way; run it a
 
 ### Benchmark: which transport gets through best
 
+For full coverage, select **Test upload and download on every reachable candidate** and run the benchmark. This can take several minutes and consumes more bandwidth. Each successful reachability probe is followed by separate real download and upload measurements, without modifying active tunnels. The quick button stays on the shortlist. A handshake or a one-way result is not bidirectional evidence and is not recommended. Results describe the selected pair, ports and time, not other networks.
+
 Not sure which transport (or which direction) to use between two servers? The **Transport** step of
 the wizard, and every tunnel's page, have a **Benchmark**. It takes about 20 seconds, makes no
 tunnel and changes nothing on the servers:
@@ -319,9 +321,10 @@ benchmarks. They never alter or replace a SorTUN tunnel configuration.
 
 ## What you see
 
-- **Map:** each server is a node; each tunnel whose entry and exit servers are both connected
-  is a link between them. Moving light on a link is traffic (it follows the throughput); a
-  dashed empty link is a stopped tunnel; a red pulse is one that is broken. Hover for details.
+- **Map:** servers are nodes, and each tunnel with a known entry and exit is a separate cable.
+  Select a cable or its name to open that tunnel. The legend distinguishes a successful TCP
+  check, unverified traffic, a disconnected path, and a stopped tunnel. The route list also
+  provides keyboard access.
 - **Servers:** CPU, memory, network, uptime and the number of tunnels of each server. (On
   Linux; nothing is shown where there is no `/proc`.) The two buttons beside *Arrange* show them
   as **cards** or as **rows** (one line each, the actions in a menu); the browser remembers it.

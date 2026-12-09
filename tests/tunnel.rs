@@ -934,6 +934,84 @@ tunnel_tests! {
     auto_direct: Setup::tcp("direct").transport("auto").mux();
 }
 
+/// Unlike echo, check a backend that sends application data before receiving anything
+/// and streams a different payload while the user is still uploading.
+async fn check_full_duplex(setup: Setup) {
+    let backend = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let tunnel = start(setup, TOKEN, TOKEN, backend.local_addr().unwrap().port()).await;
+    let upload = pattern(512 * 1024 + 19);
+    let mut download = pattern(384 * 1024 + 13);
+    for byte in &mut download {
+        *byte ^= 0x5a;
+    }
+    const GREETING: &[u8] = b"ready-before-upload";
+    const RECEIPT: &[u8] = b"upload-verified";
+
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let target = async {
+            let (mut stream, _) = backend.accept().await.unwrap();
+            let (mut reader, mut writer) = stream.split();
+            writer.write_all(GREETING).await.unwrap();
+            let mut received = vec![0; upload.len()];
+            let (sent, read) = tokio::join!(
+                writer.write_all(&download),
+                reader.read_exact(&mut received)
+            );
+            sent.unwrap();
+            read.unwrap();
+            assert!(received == upload, "backend received a corrupted upload");
+            writer.write_all(RECEIPT).await.unwrap();
+        };
+        let user = async {
+            let mut stream = TcpStream::connect(("127.0.0.1", tunnel.user_port))
+                .await
+                .unwrap();
+            let (mut reader, mut writer) = stream.split();
+            let mut greeting = [0; GREETING.len()];
+            reader.read_exact(&mut greeting).await.unwrap();
+            assert_eq!(greeting, GREETING);
+            let mut received = vec![0; download.len()];
+            let (sent, read) =
+                tokio::join!(writer.write_all(&upload), reader.read_exact(&mut received));
+            sent.unwrap();
+            read.unwrap();
+            assert!(received == download, "user received a corrupted download");
+            let mut receipt = [0; RECEIPT.len()];
+            reader.read_exact(&mut receipt).await.unwrap();
+            assert_eq!(receipt, RECEIPT);
+        };
+        tokio::join!(target, user);
+    })
+    .await
+    .expect("backend greeting, simultaneous transfer or upload receipt timed out");
+}
+
+macro_rules! duplex_tests {
+    ($($name:ident: $setup:expr;)*) => {$(
+        #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+        async fn $name() {
+            check_full_duplex($setup).await;
+        }
+    )*};
+}
+
+duplex_tests! {
+    duplex_tcp_direct: Setup::tcp("direct");
+    duplex_tcp_reverse: Setup::tcp("reverse");
+    duplex_tcpmux_direct: Setup::tcp("direct").transport("tcpmux").mux();
+    duplex_tcpmux_reverse: Setup::tcp("reverse").transport("tcpmux").mux();
+    duplex_ws_direct: Setup::ws("direct");
+    duplex_ws_reverse: Setup::ws("reverse");
+    duplex_wss_direct: Setup::wss("direct");
+    duplex_wss_reverse: Setup::wss("reverse");
+    duplex_kcp_direct: Setup::kcp("direct");
+    duplex_kcp_reverse: Setup::kcp("reverse");
+    duplex_quic_direct: Setup::quic("direct");
+    duplex_quic_reverse: Setup::quic("reverse");
+    duplex_auto_direct: Setup::tcp("direct").transport("auto").mux();
+    duplex_auto_reverse: Setup::tcp("reverse").transport("auto").mux();
+}
+
 /// A `wss` dialer that pins another certificate refuses the listener, so nothing passes.
 #[tokio::test(flavor = "multi_thread")]
 async fn wss_wrong_pin_is_rejected() {

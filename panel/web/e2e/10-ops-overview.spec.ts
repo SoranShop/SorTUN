@@ -5,7 +5,7 @@ test("the Persian operations overview fits on a phone and opens the right destin
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, { lang: "fa", theme: "dawn" });
   await goTo(page, "map");
-  const overview = page.getByRole("region", { name: "مسیرها در یک نگاه" });
+  const overview = page.getByRole("region", { name: "راهنمای مسیرها" });
   await expect(overview).toBeVisible();
   expect(await page.locator("html").getAttribute("dir")).toBe("rtl");
   const fits = await overview.evaluate((el) => {

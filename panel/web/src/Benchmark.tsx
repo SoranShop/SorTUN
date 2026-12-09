@@ -76,7 +76,9 @@ function reason(t: T, error: string | null, names: Map<string, string>): string 
   return error ?? t("bench.err.unknown");
 }
 
-const speedOf = (c: BenchCandidate) => (c.download_mbps != null && c.upload_mbps != null ? 0.7 * c.download_mbps + 0.3 * c.upload_mbps : null);
+const hasBothRates = (c: BenchCandidate) => [c.download_mbps, c.upload_mbps].every((v) =>
+  v !== null && Number.isFinite(v) && v > 0);
+const speedOf = (c: BenchCandidate) => hasBothRates(c) ? 0.7 * c.download_mbps! + 0.3 * c.upload_mbps! : null;
 const tone = (score: number) => (score >= 80 ? "good" : score >= 60 ? "mid" : "low");
 
 function ScoreRing({ score, size = 64 }: { score: number; size?: number }) {
@@ -162,6 +164,7 @@ function BenchRun({
   const [loaded, setLoaded] = useState(false);
   const [starting, setStarting] = useState(false);
   const [external, setExternal] = useState(true);
+  const [fullMatrix, setFullMatrix] = useState(false);
   const [wgOpen, setWgOpen] = useState(false);
   const [wgEntry, setWgEntry] = useState("");
   const [wgExit, setWgExit] = useState("");
@@ -244,8 +247,7 @@ function BenchRun({
       .filter((c) => c.state === "ok" && !c.error && canUse(c)
         && TRANSPORTS.some((kind) => kind === (c.transport === "tcpmux" ? "tcp" : c.transport))
         && c.transport !== "auto"
-        && c.download_mbps != null && Number.isFinite(c.download_mbps) && c.download_mbps > 0
-        && c.upload_mbps != null && Number.isFinite(c.upload_mbps) && c.upload_mbps > 0)
+        && hasBothRates(c))
       .sort((a, b) => (speedOf(b)! - speedOf(a)!) || ((b.score ?? -1) - (a.score ?? -1)) || a.key.localeCompare(b.key))[0];
     if (!fastest) {
       setAutoNote({ key: "bench.auto.none" });
@@ -265,7 +267,7 @@ function BenchRun({
     setShowMore(false);
     setShowDetails(false);
     try {
-      const { id } = await api.benchStart(entry, exit, profile, port, sni.trim() || undefined, external, auto, wgOpen ? { entry: wgEntry.trim(), exit: wgExit.trim() } : undefined);
+      const { id } = await api.benchStart(entry, exit, profile, port, sni.trim() || undefined, external, auto, wgOpen ? { entry: wgEntry.trim(), exit: wgExit.trim() } : undefined, fullMatrix && !auto);
       const result = await api.benchState(id);
       if (!mounted.current || result.id !== id) return;
       if (auto) autoRun.current = id;
@@ -364,6 +366,11 @@ function BenchRun({
         <input type="checkbox" checked={external} disabled={starting || running} onChange={(e) => setExternal(e.target.checked)} />
         {" "}{t("bench.engine.enable")}
       </label>
+      <label className="small">
+        <input type="checkbox" checked={fullMatrix} disabled={starting || running} onChange={(e) => setFullMatrix(e.target.checked)} />
+        {" "}{t("bench.fullMatrix")}
+      </label>
+      {fullMatrix && <p className="small muted">{t("bench.fullMatrixHint")}</p>}
       <GreBenchmarkStatus entry={entry} exit={exit} links={links} networks={networks} />
     </div>
   );
@@ -413,9 +420,9 @@ function BenchRun({
   if (running) {
     const elapsed = Math.max(0, (now - bench.started) / 1000);
     const probed = cands.filter((c) => c.state !== "wait" && c.state !== "probe").length;
-    const measured = cands.filter((c) => c.download_mbps != null).length;
+    const measured = bench.speed_done ?? cands.filter(hasBothRates).length;
     const measuring = cands.some((c) => c.state === "speed");
-    const top = SPEED_TOP + (bench.ipv6 === "tested" ? 1 : 0);
+    const top = bench.speed_total ?? (bench.full_matrix ? cands.length : SPEED_TOP + (bench.ipv6 === "tested" ? 1 : 0));
     const fraction =
       bench.state === "probe"
         ? 0.4 * (probed / Math.max(1, cands.length))
@@ -478,7 +485,7 @@ function BenchRun({
   const gre = cands.filter((c) => c.path === "gre");
   const core = cands;
   const ok = core.filter((c) => c.state === "ok");
-  const ranked = core.filter((c) => c.score != null).sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+  const ranked = ok.filter((c) => c.score != null && hasBothRates(c) && canUse(c)).sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
   const best = ranked[0];
   const runnersUp = ranked.slice(1, 3);
   const finishedAgo = bench.finished ? ago(Math.max(0, (Date.now() - bench.finished) / 1000)) : null;
@@ -491,7 +498,7 @@ function BenchRun({
   // test, what did not get through, what was not reached.
   const rest = [
     ...ranked.slice(3),
-    ...ok.filter((c) => c.score == null),
+    ...ok.filter((c) => !ranked.includes(c)),
     ...core.filter((c) => c.state === "fail"),
     ...core.filter((c) => c.state === "skip"),
   ];
@@ -542,7 +549,7 @@ function BenchRun({
   const note = notes[0];
 
   const applyButton = (c: BenchCandidate, quiet: boolean) =>
-    !canUse(c) ? <span className="small muted">{t("bench.engine.upgrade")}</span> : c.path !== "wireguard" && isCurrent?.(c) ? (
+    !hasBothRates(c) ? null : !canUse(c) ? <span className="small muted">{t("bench.engine.upgrade")}</span> : c.path !== "wireguard" && isCurrent?.(c) ? (
       <span className="bench-is-now">
         <Icon name="check" size={16} />
         {currentLabel}
@@ -686,6 +693,8 @@ function BenchRun({
             </div>
           )}
         </section>
+      ) : ok.length > 0 ? (
+        <p className="small warn-text" role="status">{t("bench.notVerified")}</p>
       ) : (
         bench.state !== "failed" && (
           <div className="bench-none">
@@ -750,13 +759,13 @@ function BenchRun({
           <h4>{t("bench.gre.title")}</h4>
           <ul>
             {gre.map((c) => (
-              <li key={c.key} className={`st-${c.state}`}>
+              <li key={c.key} className={`st-${c.state === "ok" && !hasBothRates(c) ? "unverified" : c.state}`}>
                 <strong className="bench-t mono" dir="ltr">{benchLabel(c.transport)}</strong>
                 <span className="tag">{t(`bench.mode.${c.mode}`)}</span>
                 <span className="grow" />
                 <span className="small">
                   {c.state === "fail" ? reason(t, c.error, names) : c.state === "ok"
-                    ? t("bench.engine.result", { ms: c.latency ? num(c.latency.p50_ms, 1) : "—", down: mbps(c.download_mbps), up: mbps(c.upload_mbps) })
+                    ? !hasBothRates(c) ? t("bench.notMeasured", { ms: c.latency ? num(c.latency.p50_ms, 0) : "—" }) : t("bench.engine.result", { ms: c.latency ? num(c.latency.p50_ms, 1) : "—", down: mbps(c.download_mbps), up: mbps(c.upload_mbps) })
                     : t("bench.st.skip")}
                 </span>
               </li>
@@ -771,7 +780,7 @@ function BenchRun({
           <p className="small muted">{t("bench.engine.how")}</p>
           <ul>
             {engines.map((c) => (
-              <li key={c.key} className={`st-${c.state}`}>
+              <li key={c.key} className={`st-${c.state === "ok" && !hasBothRates(c) ? "unverified" : c.state}`}>
                 <strong className="bench-t mono" dir="ltr">{benchLabel(c.transport)}</strong>
                 <span className="tag">{t(`bench.mode.${c.mode}`)}</span>
                 <span className="grow" />
@@ -779,7 +788,7 @@ function BenchRun({
                   {c.state === "fail"
                     ? reason(t, c.error, names)
                     : c.state === "ok"
-                      ? t("bench.engine.result", { ms: c.latency ? num(c.latency.p50_ms, 1) : "—", down: mbps(c.download_mbps), up: mbps(c.upload_mbps) })
+                      ? !hasBothRates(c) ? t("bench.notMeasured", { ms: c.latency ? num(c.latency.p50_ms, 0) : "—" }) : t("bench.engine.result", { ms: c.latency ? num(c.latency.p50_ms, 1) : "—", down: mbps(c.download_mbps), up: mbps(c.upload_mbps) })
                       : t("bench.st.skip")}
                 </span>
                 {c.state === "ok" && applyButton(c, true)}
@@ -793,8 +802,8 @@ function BenchRun({
         <div className="bench-rest">
           <ul>
             {rest.map((c) => (
-              <li key={c.key} className={`st-${c.state}`}>
-                {c.state === "ok" ? <Icon name="check" size={14} /> : c.state === "fail" ? <Icon name="x" size={14} /> : <span className="bench-glyph" aria-hidden="true" />}
+              <li key={c.key} className={`st-${c.state === "ok" && !hasBothRates(c) ? "unverified" : c.state}`}>
+                {c.state === "ok" && hasBothRates(c) ? <Icon name="check" size={14} /> : c.state === "fail" ? <Icon name="x" size={14} /> : <span className="bench-glyph" aria-hidden="true" />}
                 <span className="bench-t mono" dir="ltr">
                   {benchLabel(c.transport)}
                 </span>
@@ -803,7 +812,7 @@ function BenchRun({
                   <PathTags c={c} />
                 </span>
                 <span className="grow" />
-                {c.score != null ? (
+                {c.score != null && hasBothRates(c) ? (
                   <span className="bench-mini small num">
                     <b className={`bench-score-n ${tone(c.score)}`}>{num(c.score)}</b>
                     <span>

@@ -183,6 +183,9 @@ export interface BenchCandidate {
 export interface Bench {
   /** Short throughput window. Absent on older benchmarks. */
   quick?: boolean;
+  full_matrix?: boolean;
+  speed_total?: number | null;
+  speed_done?: number;
   id: string;
   entry: string;
   exit: string;
@@ -691,8 +694,8 @@ export const api = {
   events: (limit = 100) => call<{ events: EventRow[] }>("GET", `events?limit=${limit}`),
   logs: (name: string, lines = 200, signal?: AbortSignal) =>
     call<{ lines: LogLine[] }>("GET", `logs?name=${encodeURIComponent(name)}&lines=${lines}`, undefined, signal),
-  benchStart: (entry: string, exit: string, profile: string, port: number, sni?: string, external_engines = false, quick = false, wireguard?: { entry: string; exit: string }) =>
-    call<{ id: string }>("POST", "bench", { entry, exit, profile, port, external_engines, ...(quick ? { quick } : {}), ...(sni ? { sni } : {}), ...(wireguard ? { wireguard } : {}) }),
+  benchStart: (entry: string, exit: string, profile: string, port: number, sni?: string, external_engines = false, quick = false, wireguard?: { entry: string; exit: string }, full_matrix = false) =>
+    call<{ id: string }>("POST", "bench", { entry, exit, profile, port, external_engines, ...(quick ? { quick } : {}), ...(full_matrix ? { full_matrix } : {}), ...(sni ? { sni } : {}), ...(wireguard ? { wireguard } : {}) }),
   benchState: (id: string, signal?: AbortSignal) => call<Bench>("GET", `bench?id=${encodeURIComponent(id)}`, undefined, signal),
   benchStop: (id: string) => call<object>("POST", "bench/stop", { id }),
   benchLast: (entry: string, exit: string) => call<{ bench: Bench | null }>("GET", `bench/last?entry=${encodeURIComponent(entry)}&exit=${encodeURIComponent(exit)}`),
