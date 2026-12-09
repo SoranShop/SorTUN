@@ -239,7 +239,7 @@ export function App() {
           }}
           notice={<UpdatePill status={update.status} onOpen={() => setUpdating(true)} onServers={() => setUpdatingServers(true)} />}
         >
-          {route.page === "map" && <MapPage servers={servers} loaded={loaded} navigate={navigate} outdated={update.status?.outdated.length ?? 0} onUpdateServers={() => setUpdatingServers(true)} />}
+          {route.page === "map" && <MapPage servers={servers} live={live} loaded={loaded} navigate={navigate} outdated={update.status?.outdated.length ?? 0} onUpdateServers={() => setUpdatingServers(true)} />}
           {route.page === "servers" && <ServersPage servers={servers} loaded={loaded} agentsOn={agentsOn} onChanged={changed} />}
           {route.page === "tunnels" && (
             <TunnelsPage

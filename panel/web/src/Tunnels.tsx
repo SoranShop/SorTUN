@@ -496,7 +496,7 @@ function TunnelPage({
         )}
       </section>
 
-      {tunnel.state === "down" && (
+      {pathEvidence(tunnel, live.state === "lost").state === "disconnected" && (
         <div className="diagnosis" role="alert">
           <div className="diag-icon">
             <Icon name="alert" size={18} />

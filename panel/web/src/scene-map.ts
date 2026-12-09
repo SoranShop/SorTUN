@@ -16,7 +16,7 @@ export interface MapTunnel {
   id: string;
   a: string;
   b: string;
-  st: "up" | "down" | "off";
+  st: "up" | "down" | "warn" | "off";
   /** Mbit/s, both directions together. */
   rate: number;
   /** The tunnel's name, on its link. */
@@ -192,17 +192,17 @@ export function startMap(canvas: HTMLCanvasElement, opts: MapOptions): () => voi
       ctx.strokeStyle = rgba(P.text3, P.night ? (lit ? 0.3 : 0.16) : lit ? 0.32 : 0.2);
       path(0, 1);
       ctx.stroke();
-      if (t.st === "off" || shown < 1) {
+      if (t.st === "off" || t.st === "warn" || shown < 1) {
         ctx.save();
         ctx.setLineDash([4, 6]);
         ctx.lineWidth = 1.2;
-        ctx.strokeStyle = rgba(P.text3, lit ? 0.9 : 0.55);
+        ctx.strokeStyle = rgba(t.st === "warn" ? P.warn : P.text3, lit ? 0.9 : 0.55);
         path(0, 1);
         ctx.stroke();
         ctx.restore();
       }
       const w = Math.min(shown, reach);
-      if (w > 0.01) {
+      if (w > 0.01 && t.st !== "warn") {
         const a = ch.pts[0];
         const b = ch.pts[60];
         const grad = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
@@ -293,7 +293,7 @@ export function startMap(canvas: HTMLCanvasElement, opts: MapOptions): () => voi
       ctx.stroke();
       // the state dot, then the two parts in reading order
       const dotX = rtl ? x + w - padX - 2 : x + padX + 2;
-      ctx.fillStyle = t.st === "up" ? P.water : t.st === "down" ? P.danger : P.text3;
+      ctx.fillStyle = t.st === "up" ? P.water : t.st === "down" ? P.danger : t.st === "warn" ? P.warn : P.text3;
       ctx.beginPath();
       ctx.arc(dotX, y + 0.5, 3, 0, 6.28);
       ctx.fill();
@@ -305,7 +305,7 @@ export function startMap(canvas: HTMLCanvasElement, opts: MapOptions): () => voi
       ctx.fillStyle = t.st === "off" ? P.text3 : P.text;
       ctx.fillText(t.label, nameX, y + 1);
       ctx.font = valueFont;
-      ctx.fillStyle = t.st === "up" ? P.water : t.st === "down" ? P.danger : P.text3;
+      ctx.fillStyle = t.st === "up" ? P.water : t.st === "down" ? P.danger : t.st === "warn" ? P.warn : P.text3;
       ctx.fillText(t.value, valueX, y + 1);
     });
     ctx.direction = rtl ? "rtl" : "ltr";

@@ -2,8 +2,8 @@ import { SectionGuide } from "./SectionGuide";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api, kindLabel } from "./api";
 import type { GreJoin, LinkKind, LinkTransport, PanelAddresses, ServerInfo, SessionRow } from "./api";
-import { bytesPerSec, pairTunnels, rateParts } from "./derive";
-import type { TunnelState } from "./derive";
+import { bytesPerSec, pairTunnels, pathEvidence, pathEvidenceTone, rateParts } from "./derive";
+import type { Live } from "./Shell";
 import type { Route } from "./App";
 import { paletteNow } from "./draw";
 import { startMap } from "./scene-map";
@@ -24,8 +24,6 @@ import { Card, CodeBlock, CopyValue, Dialog, Empty, Icon, Menu, Odo, Seg, Sep, S
 
 // ---------------------------------------------------------------- the map
 
-const stateKey = { up: "st.up", down: "st.down", off: "st.off" } as const;
-
 // The total throughput of the last few minutes, kept while the panel is open (every reading
 // of the servers adds one), for the small line under the big number.
 const throughput: number[] = [];
@@ -33,12 +31,14 @@ let lastReading: ServerInfo[] | null = null;
 
 export function MapPage({
   servers,
+  live,
   loaded,
   navigate,
   outdated,
   onUpdateServers,
 }: {
   servers: ServerInfo[];
+  live: Live;
   loaded: boolean;
   navigate: (to: Route) => void;
   outdated: number;
@@ -50,13 +50,16 @@ export function MapPage({
   const band = useRef<HTMLDivElement>(null);
   const [tip, setTip] = useState<MapHit | null>(null);
   const tunnels = useMemo(() => pairTunnels(servers), [servers]);
+  const evidence = new Map(tunnels.map((x) => [x.name, pathEvidence(x, live.state === "lost").state] as const));
+  const healthOf = (name: string) => evidence.get(name) ?? "unmeasured";
+  const toneOf = (name: string) => pathEvidenceTone(healthOf(name));
   // The scene reads the latest data and settings without restarting.
   const data = useRef<MapData>({ servers: [], tunnels: [] });
   const lowRef = useRef(low);
   const nav = useRef(navigate);
   nav.current = navigate;
   data.current = {
-    servers: servers.map((s) => ({ id: s.id, name: s.name, sub: s.local ? t("role.local") : `${s.arch} · ${s.version}`, st: s.online ? ("up" as const) : ("down" as const) })),
+    servers: servers.map((s) => ({ id: s.id, name: s.name, sub: s.local ? t("role.local") : `${s.arch} · ${s.version}`, st: live.state === "lost" ? ("warn" as const) : s.online ? ("up" as const) : ("down" as const) })),
     tunnels: tunnels
       .filter((x) => x.paired)
       .map((x) => {
@@ -65,10 +68,10 @@ export function MapPage({
           id: x.name,
           a: x.entry!.server.id,
           b: x.exit!.server.id,
-          st: x.state,
-          rate: x.rate,
+          st: toneOf(x.name),
+          rate: healthOf(x.name) === "stale" ? 0 : x.rate,
           label: x.title,
-          value: x.state === "up" ? `${num(r.value, r.decimals)} ${r.unit}` : t(stateKey[x.state]),
+          value: toneOf(x.name) === "up" ? `${num(r.value, r.decimals)} ${r.unit}` : toneOf(x.name) === "warn" ? t("map.unverified") : t(`command.path.${healthOf(x.name)}`),
         };
       }),
   };
@@ -87,26 +90,27 @@ export function MapPage({
     // the canvas is there only once the first reading came
   }, [loaded]);
 
-  const up = tunnels.filter((x) => x.state === "up");
-  const total = up.reduce((n, x) => n + x.rate, 0);
+  const up = tunnels.filter((x) => toneOf(x.name) === "up");
+  const sampled = tunnels.filter((x) => x.state === "up" && healthOf(x.name) !== "stale");
+  const total = sampled.reduce((n, x) => n + x.rate, 0);
   if (loaded && servers !== lastReading) {
     lastReading = servers;
     throughput.push(total);
     if (throughput.length > 72) throughput.shift();
   }
   const rate = rateParts(total);
-  const conns = up.reduce((n, x) => n + x.connections, 0);
+  const conns = sampled.reduce((n, x) => n + x.connections, 0);
   const online = servers.filter((s) => s.online);
   const offline = servers.filter((s) => !s.online);
   const hot = online.filter((s) => (s.health?.cpu_pct ?? 0) > 85);
-  const broken = tunnels.filter((x) => x.state === "down");
-  const blocked = tunnels.filter((x) => x.blocked);
-  const crowded = tunnels.filter((x) => !x.blocked && x.capacity && x.capacity.streams >= x.capacity.max * 0.8);
+  const broken = tunnels.filter((x) => healthOf(x.name) === "disconnected");
+  const blocked = tunnels.filter((x) => healthOf(x.name) === "blocked");
+  const crowded = tunnels.filter((x) => healthOf(x.name) !== "blocked" && healthOf(x.name) !== "stale" && x.capacity && x.capacity.streams >= x.capacity.max * 0.8);
   const maxRate = Math.max(1, ...tunnels.map((x) => x.rate));
   const hoveredServer = tip?.kind === "server" ? servers.find((s) => s.id === tip.id) : undefined;
   const hoveredTunnel = tip?.kind === "tunnel" ? tunnels.find((x) => x.name === tip.id) : undefined;
   const bandW = band.current?.clientWidth ?? 800;
-  const count = (s: TunnelState) => tunnels.filter((x) => x.state === s).length;
+  const count = (s: ReturnType<typeof toneOf>) => tunnels.filter((x) => toneOf(x.name) === s).length;
 
   if (!loaded) {
     return (
@@ -196,6 +200,7 @@ export function MapPage({
       )}
 
       <SectionGuide section="map" />
+      {live.state === "lost" && <p className="warn-text small" role="status">{t("command.staleHint")}</p>}
 
       <div className="stats">
         <div className="card stat-card hero">
@@ -204,7 +209,7 @@ export function MapPage({
           </Stat>
         </div>
         <div className="card stat-card">
-          <Stat label={t("m.conns")} icon="link" value={<Odo value={num(conns)} />} note={t("m.connsNote", { n: num(up.length) })} />
+          <Stat label={t("m.conns")} icon="link" value={<Odo value={num(conns)} />} note={t("m.connsNote", { n: num(sampled.length) })} />
         </div>
         <div className="card stat-card">
           <Stat
@@ -215,7 +220,7 @@ export function MapPage({
             note={
               tunnels.length ? (
                 <span className="state-bar" aria-hidden="true">
-                  {(["up", "down", "off"] as TunnelState[]).map((s) => count(s) > 0 && <i key={s} className={s} style={{ flexGrow: count(s) }} />)}
+                  {(["up", "warn", "down", "off"] as const).map((s) => count(s) > 0 && <i key={s} className={s} style={{ flexGrow: count(s) }} />)}
                 </span>
               ) : undefined
             }
@@ -242,7 +247,11 @@ export function MapPage({
           <div className="map-legend" aria-hidden="true">
             <span>
               <i className="dot up" />
-              {t("st.up")}
+              {t("command.path.checked")}
+            </span>
+            <span>
+              <i className="dot warn" />
+              {t("map.unverified")}
             </span>
             <span>
               <i className="dot down" />
@@ -280,24 +289,25 @@ export function MapPage({
               {hoveredTunnel && (
                 <>
                   <b>
-                    <i className={`dot ${hoveredTunnel.state}`} /> {hoveredTunnel.name}
+                    <i className={`dot ${toneOf(hoveredTunnel.name)}`} /> {hoveredTunnel.name}
                   </b>
                   <div className="row">
                     <span className="mono">
                       {hoveredTunnel.entry?.server.name} → {hoveredTunnel.exit?.server.name}
                     </span>
                   </div>
+                  <div className="row">{t(`command.path.${healthOf(hoveredTunnel.name)}`)}</div>
                   <div className="row">
                     <span>{t("t.rate")}</span>
                     <span className="num" dir="ltr">
-                      {hoveredTunnel.state === "up" ? `${num(rateParts(hoveredTunnel.rate).value, rateParts(hoveredTunnel.rate).decimals)} ${rateParts(hoveredTunnel.rate).unit}` : "—"}
+                      {hoveredTunnel.state === "up" && healthOf(hoveredTunnel.name) !== "stale" ? `${num(rateParts(hoveredTunnel.rate).value, rateParts(hoveredTunnel.rate).decimals)} ${rateParts(hoveredTunnel.rate).unit}` : "—"}
                     </span>
                   </div>
                   <div className="row">
                     <span>{t("tun.conns")}</span>
-                    <span className="num">{hoveredTunnel.state === "up" ? num(hoveredTunnel.connections) : "—"}</span>
+                    <span className="num">{hoveredTunnel.state === "up" && healthOf(hoveredTunnel.name) !== "stale" ? num(hoveredTunnel.connections) : "—"}</span>
                   </div>
-                  {hoveredTunnel.rtt != null && (
+                  {hoveredTunnel.rtt != null && healthOf(hoveredTunnel.name) !== "stale" && (
                     <div className="row">
                       <span>{t("tun.rtt")}</span>
                       <span className="num" dir="ltr">
@@ -318,7 +328,7 @@ export function MapPage({
             </div>
           )}
           <p className="sr-only" id="map-alt">
-            {t("alt.prefix")} {servers.map((s) => s.name).join(", ")}; {tunnels.map((x) => `${x.title}: ${t(stateKey[x.state])}`).join(", ")}
+            {t("alt.prefix")} {servers.map((s) => s.name).join(", ")}; {tunnels.map((x) => `${x.title}: ${t(`command.path.${healthOf(x.name)}`)}`).join(", ")}
           </p>
         </div>
       </section>
@@ -353,8 +363,8 @@ export function MapPage({
                 const r = rateParts(x.rate);
                 return (
                   <li key={x.name}>
-                    <button type="button" className={`t-row ${x.state}`} onClick={() => navigate({ page: "tunnels", tunnel: x.name })}>
-                      <span className={`t-mark ${x.state}`} aria-hidden="true" />
+                    <button type="button" className={`t-row ${toneOf(x.name)}`} onClick={() => navigate({ page: "tunnels", tunnel: x.name })}>
+                      <span className={`t-mark ${toneOf(x.name)}`} aria-hidden="true" />
                       <span className="t-main">
                         <span className={`t-name ${x.label ? "is-label" : ""}`} dir="auto">{x.title}</span>
                         <span className="t-route">
@@ -372,15 +382,15 @@ export function MapPage({
                         </span>
                       </span>
                       <span className="t-bar" aria-hidden="true">
-                        <i style={{ width: `${x.state === "up" ? Math.max(2, (x.rate / maxRate) * 100) : 0}%` }} />
+                        <i style={{ width: `${toneOf(x.name) === "up" ? Math.max(2, (x.rate / maxRate) * 100) : 0}%` }} />
                       </span>
-                      <span className={`t-rate num ${x.state}`} dir="ltr">
-                        {x.state === "up" ? (
+                      <span className={`t-rate num ${toneOf(x.name)}`} dir="ltr">
+                        {toneOf(x.name) === "up" ? (
                           <>
                             {num(r.value, r.decimals)} <small>{r.unit}</small>
                           </>
                         ) : (
-                          <span dir="auto">{t(stateKey[x.state])}</span>
+                          <span dir="auto">{t(`command.path.${healthOf(x.name)}`)}</span>
                         )}
                       </span>
                       <Icon name="chevron" size={16} />

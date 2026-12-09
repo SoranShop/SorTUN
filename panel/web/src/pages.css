@@ -255,6 +255,7 @@ pre.notes { max-height: 240px; overflow: auto; white-space: pre-wrap; }
 [dir="rtl"] .t-row > svg { transform: scaleX(-1); }
 .t-mark { width: 4px; height: 32px; border-radius: 3px; background: var(--line-strong); }
 .t-mark.up { background: var(--water); box-shadow: 0 0 12px -2px var(--water); }
+.t-mark.warn { background: var(--warn); }
 .t-mark.down { background: var(--danger); }
 .t-main { display: grid; gap: 1px; min-width: 0; }
 .t-name { font-weight: 600; font-size: var(--fs-md); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

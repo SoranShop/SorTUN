@@ -73,7 +73,8 @@ async function fillWizard(page: Page, opts: { name: string; front: number; dial?
   await next(page); // kind: reverse, tcpmux, balanced
   await next(page);
   await page.locator("#wz-port").fill(String(await freePort()));
-  if (opts.dial) await page.locator("#wz-dial").fill(opts.dial);
+  // This stack is local; it need not discover a public address.
+  await page.locator("#wz-dial").fill(opts.dial ?? "127.0.0.1");
   await next(page);
   // listen on `front`, reach the echo server's port
   await page.locator("#wz-ports").fill(`${opts.front}=${echoPort}`);
@@ -105,6 +106,7 @@ test("the wizard asks for UDP clients per port only when the tunnel forwards UDP
   await next(page);
   await next(page);
   await page.locator("#wz-port").fill(String(await freePort()));
+  await page.locator("#wz-dial").fill("127.0.0.1");
   await next(page);
   await page.locator("#wz-ports").fill("4433");
   // TCP: nothing about UDP (its limits are folded under More options)
@@ -139,9 +141,9 @@ test.describe("the tunnel", () => {
     await closeDialog(page);
     expect(await echoes(front, "through the wizard's tunnel")).toBe(true);
 
-    // it shows up as up, and its page opens
+    // The TCP target was actually probed successfully, and its page opens.
     const row = page.locator(".tunnels tr", { hasText: "demo" });
-    await expect(row).toContainText(/flowing/i, { timeout: 30_000 });
+    await expect(row.locator("[data-path-health]")).toHaveAttribute("data-path-health", "checked", { timeout: 30_000 });
     // both sides are reported (the entry's name and the agent's), so it can be edited as a pair
     await expect(row).toContainText("far-away", { timeout: 30_000 });
     await row.click();
@@ -156,6 +158,30 @@ test.describe("the tunnel", () => {
     expect(await echoes(newFront, "after the edit")).toBe(true);
     expect(await refuses(front), "the old port is closed").toBe(true);
     front = newFront;
+  });
+
+  test("shows a real application outage without treating the agent as offline", async ({ page }) => {
+    test.setTimeout(120_000);
+    await signIn(page);
+    await goTo(page, "tunnels");
+    await page.locator(".tunnels tr", { hasText: "demo" }).click();
+    const scene = page.getByRole("region", { name: "Connection at a glance" });
+    const badge = scene.locator("[data-path-health]");
+    await expect(badge).toHaveAttribute("data-path-health", "checked", { timeout: 35_000 });
+    await new Promise<void>((resolve, reject) => echo.close((e) => e ? reject(e) : resolve()));
+    try {
+      await expect(badge).toHaveAttribute("data-path-health", "blocked", { timeout: 45_000 });
+      await expect(scene.locator(".command-node .ok")).toHaveCount(2);
+      await expect(page.getByRole("alert").getByText(/The exit side cannot connect to/).first()).toBeVisible();
+    } finally {
+      echo = net.createServer((s) => s.pipe(s));
+      await new Promise<void>((resolve, reject) => {
+        echo.once("error", reject);
+        echo.listen(echoPort, "127.0.0.1", resolve);
+      });
+    }
+    await expect(badge).toHaveAttribute("data-path-health", "checked", { timeout: 35_000 });
+    expect(await echoes(front, "application recovered without changing routes")).toBe(true);
   });
 
   test("shows its usage, and its server's with a quota", async ({ page }) => {

@@ -77,6 +77,10 @@ const PROBE_MAX_AGE = 40;
 
 export type PathEvidence = "stale" | "unmeasured" | "stopped" | "disconnected" | "checked" | "link-only" | "retrying" | "blocked";
 
+export function pathEvidenceTone(state: PathEvidence): "up" | "down" | "off" | "warn" {
+  return state === "checked" ? "up" : state === "disconnected" || state === "blocked" ? "down" : state === "stopped" ? "off" : "warn";
+}
+
 export function pathEvidence(tunnel: Tunnel, panelLost: boolean): { state: PathEvidence; age: number | null } {
   const age = tunnel.probe ? tunnel.probe.secs_ago + (tunnel.entry?.server.tunnel_sample_secs ?? 0) : null;
   const evidence = (state: PathEvidence) => ({ state, age });
@@ -86,7 +90,11 @@ export function pathEvidence(tunnel: Tunnel, panelLost: boolean): { state: PathE
     return evidence("stale");
   }
   if (tunnel.state === "off") return evidence("stopped");
-  if (tunnel.state === "down") return evidence("disconnected");
+  if (tunnel.state === "down") {
+    const reportingSide = tunnel.entry ?? tunnel.exit;
+    if (reportingSide?.tunnel.active === true && !reportingSide.tunnel.status) return evidence("unmeasured");
+    return evidence("disconnected");
+  }
   if (!tunnel.probe || tunnel.probe.outcome === "unsupported") return evidence("unmeasured");
   if (age !== null && age >= PROBE_MAX_AGE) return evidence("stale");
   if (tunnel.probe.outcome === "ok") return evidence(tunnel.probe.target ? "checked" : "link-only");

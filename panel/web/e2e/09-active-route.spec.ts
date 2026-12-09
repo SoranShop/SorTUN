@@ -137,11 +137,12 @@ test("route snapshot flags lost panel data and the shortcut focuses Bench", asyn
 
 test("do not confuse agent uptime with fresh traffic, and mark recovery", async ({ page }) => {
   let age = 1;
+  let statusAvailable = false;
   let probe: TunnelStatus["probe"] = null;
   await page.route("**/api/servers", (route) => route.fulfill({ json: {
     agents: true,
     servers: [
-      { ...server, name: "Managed ingress", tunnel_sample_secs: age, tunnels: [{ ...baseTunnel, status: { ...report(primary, true), probe } }] },
+      { ...server, name: "Managed ingress", tunnel_sample_secs: age, tunnels: [{ ...baseTunnel, status: statusAvailable ? { ...report(primary, true), probe } : null }] },
       { ...server, id: "remote", name: "Managed egress", local: false, tunnels: [{ ...baseTunnel, role: "exit", listen: primary, remote: null }] },
     ],
   } }));
@@ -153,6 +154,7 @@ test("do not confuse agent uptime with fresh traffic, and mark recovery", async 
   await expect(badge).toHaveAttribute("data-path-health", "unmeasured");
   const sample = { outcome: "ok", target: "127.0.0.1:8080", ms: 10, error: null, secs_ago: 6, fails: 0, target_fails: 0, ok_total: 1, failed_total: 0 } as const;
 
+  statusAvailable = true;
   probe = sample;
   await expect(badge).toHaveAttribute("data-path-health", "checked");
   probe = { ...sample, outcome: "target_failed", target_fails: 1 };
@@ -168,4 +170,11 @@ test("do not confuse agent uptime with fresh traffic, and mark recovery", async 
   age = 1;
   probe = { ...sample, target: "" };
   await expect(badge).toHaveAttribute("data-path-health", "link-only");
+
+  await goTo(page, "map");
+  await expect(page.locator("#map-alt")).toContainText("route-lab: Tunnel replied; UDP target unverified");
+  probe = sample;
+  await expect(page.locator("#map-alt")).toContainText("route-lab: TCP probe passed");
+  age = 35;
+  await expect(page.locator("#map-alt")).toContainText("route-lab: Traffic unverified: old report");
 });

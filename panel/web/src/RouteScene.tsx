@@ -1,6 +1,6 @@
 // Accessible path overview: structured text instead of painting the live state onto a canvas.
 import type { Side, Tunnel } from "./derive";
-import { pathEvidence, rateParts } from "./derive";
+import { pathEvidence, pathEvidenceTone, rateParts } from "./derive";
 import type { Live } from "./Shell";
 import { useApp } from "./store";
 import { transportLabel } from "./transport";
@@ -9,7 +9,7 @@ import { Icon } from "./ui";
 export function PathBadge({ tunnel, live }: { tunnel: Tunnel; live: Live }) {
   const { t } = useApp();
   const { state } = pathEvidence(tunnel, live.state === "lost");
-  const tone = state === "checked" ? "up" : state === "disconnected" || state === "blocked" ? "down" : state === "stopped" ? "off" : "warn";
+  const tone = pathEvidenceTone(state);
   return <span className={`pill ${tone}`} data-path-health={state}><i className={`dot ${tone}`} aria-hidden="true" />{t(`command.path.${state}`)}</span>;
 }
 
