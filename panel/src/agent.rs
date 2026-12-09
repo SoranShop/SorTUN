@@ -383,6 +383,7 @@ impl Agent {
                     }),
                 }
             }
+            Request::ResolverCheck => to_json(&crate::resolver_check::run().await),
             Request::Health => {
                 let health = self
                     .sampler

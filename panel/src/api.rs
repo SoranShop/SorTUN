@@ -69,6 +69,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/tunnels/delete", post(tunnel_delete))
         .route("/api/op", get(op_status))
         .route("/api/ports", get(server_ports))
+        .route("/api/servers/resolver-check", post(server_resolver_check))
         .route("/api/tunnel", get(tunnel_spec))
         .route("/api/history", get(history))
         .route("/api/events", get(events))
@@ -1605,6 +1606,39 @@ async fn bench_last(
 #[derive(Deserialize)]
 struct ServerQuery {
     server: String,
+}
+
+/// Ask a known online server to run its own fixed name-resolution check.
+async fn server_resolver_check(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<ServerQuery>,
+) -> Response {
+    if let Err(r) = authenticate(&state, &headers, true) {
+        return r;
+    }
+    let servers = match state.hub.snapshot() {
+        Ok(servers) => servers,
+        Err(e) => return internal(e),
+    };
+    let Some(server) = servers.iter().find(|s| s.id == body.server && s.online) else {
+        return error(StatusCode::CONFLICT, "server_offline");
+    };
+    if !pair::version_at_least(&server.version, (3, 3, 7)) {
+        return error(StatusCode::CONFLICT, "old_agent_resolver_check");
+    }
+    match state
+        .hub
+        .ask_as_within::<crate::resolver_check::Report>(
+            &server.id,
+            &crate::wire::Request::ResolverCheck,
+            Duration::from_secs(5),
+        )
+        .await
+    {
+        Ok(result) => reply(StatusCode::OK, json!(result)),
+        Err(_) => error(StatusCode::BAD_GATEWAY, "resolver_agent_unavailable"),
+    }
 }
 
 /// The listening ports of a server, for the wizard to show what is taken.
