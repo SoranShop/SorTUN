@@ -69,7 +69,7 @@ function exchange(socket: net.Socket, message: string): Promise<string> {
   });
 }
 
-test("the real panel probes the standby without interrupting an existing user connection", async ({ page }) => {
+test("the real panel tests standby safely, then new traffic fails over after primary loss", async ({ page }) => {
   test.skip(process.platform !== "linux", "the isolated fixture uses distinct Linux loopback addresses");
   const stack = readStack();
   const bin = path.join(path.dirname(stack.bin), `sortun${exe}`);
@@ -186,6 +186,39 @@ protocol = "tcp"
     expect(await exchange(user, "same user connection")).toBe("same user connection");
     expect(main.exitCode).toBeNull();
     expect(input.exitCode).toBeNull();
+
+    // The safe panel check above is not a switch. Now lose the actual primary
+    // process and prove a new connection can carry data with only the standby up.
+    const replacement = launchExit("standby", standby);
+    await expect.poll(() => reachable(standbyPort, "127.0.0.2")).toBe(true);
+    const primaryExit = once(main, "exit");
+    main.kill("SIGKILL");
+    await primaryExit;
+    const userTrafficWorks = async () => {
+      let socket: net.Socket | undefined;
+      try {
+        socket = await connect(front);
+        return (await exchange(socket, "new user traffic")) === "new user traffic";
+      } catch {
+        return false;
+      } finally {
+        socket?.destroy();
+      }
+    };
+    await expect.poll(userTrafficWorks, { timeout: 20_000 }).toBe(true);
+    expect(await reachable(primaryPort)).toBe(false);
+
+    // A real outage must not pass simply because the entry is still listening.
+    const standbyExit = once(replacement, "exit");
+    replacement.kill("SIGKILL");
+    await standbyExit;
+    expect(await reachable(standbyPort, "127.0.0.2")).toBe(false);
+    expect(await userTrafficWorks()).toBe(false);
+    expect(input.exitCode).toBeNull();
+
+    // Recovery also needs a fresh user exchange, not just a listener check.
+    launchExit("primary", primary);
+    await expect.poll(userTrafficWorks, { timeout: 20_000 }).toBe(true);
   } finally {
     user?.destroy();
     for (const child of children) if (child.exitCode === null && !child.killed) child.kill();
