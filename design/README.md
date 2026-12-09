@@ -52,12 +52,11 @@ buttons) or white text on #7a4e00.
 | Font | Role | Why |
 |---|---|---|
 | Space Grotesk | UI text, headings, numbers | geometric and technical, with character; a variable font (22 KB, Latin) |
-| Estedad | Persian text | a modern Persian sans with even stroke weight that sits well next to Space Grotesk; variable (125 KB) |
+| Vazirmatn 33.003 | Persian interface | self-hosted, variable-weight Persian UI face |
 | IBM Plex Mono | addresses, ports, tokens, logs, config | clear `0`/`O` and `1`/`l`, calm in long logs |
 
-Estedad is limited to Arabic script with `unicode-range`, so mixed lines like
-«تانل روی 203.0.113.5:3080» set the address in Latin type. Digits follow a setting
-(Persian or Latin); addresses, ports and versions are always Latin.
+The Persian interface puts Vazirmatn first. Technical fields use IBM Plex Mono, so
+addresses, ports and versions are visually distinct and remain left-to-right.
 
 Scale: 12 / 14 / 16 / 20 / 28 / 40 / 64 px. Body 16 px with line height 1.55. Key numbers
 use tabular figures (`font-variant-numeric: tabular-nums`) so they do not jump while they
@@ -80,7 +79,7 @@ update.
   start side, mirrored in RTL. The strip across the top holds the page title,
   search (`Ctrl+K`) and the account. Content below the horizon.
 - **Mobile (below 768 px):** the rail becomes a bottom bar of at most five items; the map
-  becomes a vertical list of channels.
+  stays interactive and routes the cables vertically.
 - Breakpoints 375, 768, 1024, 1440. No horizontal scroll at 375 px.
 
 ## 6. Motion
@@ -111,8 +110,9 @@ update.
   form sits in the middle. Success: the view zooms into the network (1.1 s) and the
   dashboard follows. Failure: the field shakes once and a red ring goes out from the middle.
   A one-time link signs in by itself, showing the zoom.
-- **The map:** nodes around an ellipse, links between them, moving light for traffic. Hover
-  a link for its numbers; click it to open the tunnel.
+- **The map:** an interactive tunnel topology. Servers are nodes and each matched tunnel
+  has its own cable. Hover for status and measured rate; select a cable or its name to
+  open that tunnel.
 - **Odometer numbers:** counters roll digit by digit when they change.
 
 ## 8. Accessibility
@@ -129,7 +129,7 @@ The prototype has every screen of the panel. What each one settles:
 
 | Screen | Pattern |
 |---|---|
-| **Map** (home) | The live network; key numbers; the tunnel table with switches. |
+| **Map** (home) | The live topology takes the main space; the route list, alerts and Easy Setup sit alongside it. |
 | **Servers** | One row per server: a server mark whose side bar is its CPU load, name, location, role, architecture and version, IP and how it is linked to the panel, CPU / memory / network meters (a bar filling), its tunnels. The row opens a dialog with details and actions (restart the agent; remove, only when it carries no tunnels). |
 | **Add a server** | A dialog: an optional name, who dials (the server dials the panel, recommended; or the panel dials the server), then the one-line command with a join code that works once and counts down from 10 minutes. The dialog waits with the link loader and turns to water when the server connects. |
 | **Tunnels** | Filter chips with counts (all, flowing, broken, stopped), search over names, servers and ports, and a table with transport, profile, mode, port count, state, live rate and a switch. |
@@ -142,5 +142,6 @@ Everywhere: `Ctrl+K` opens commands (new tunnel, add a server, open any tunnel, 
 
 ## 10. Fonts and licences
 
-`fonts/` holds the three fonts (SIL Open Font License 1.1, texts next to them):
-Estedad by Amin Abedi, Space Grotesk by Florian Karsten, IBM Plex Mono by IBM.
+The panel uses Vazirmatn by Saber Rastikerdar, Space Grotesk by Florian Karsten and
+IBM Plex Mono by IBM. The [Vazirmatn SIL Open Font License](../panel/web/public/licenses/Vazirmatn-OFL.txt)
+ships with the panel and documentation website.

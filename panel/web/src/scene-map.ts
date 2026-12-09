@@ -86,6 +86,31 @@ function place(ids: string[], W: number, H: number, narrow: boolean, rtl: boolea
   return pos;
 }
 
+/** Samples a rounded orthogonal cable by distance, keeping particles and hit tests consistent. */
+function cable(points: Point[]): Point[] {
+  const shape = [points[0]];
+  for (let i = 1; i < points.length - 1; i++) {
+    const a = points[i - 1], b = points[i], c = points[i + 1];
+    const approach = (p: Point) => {
+      const d = Math.hypot(p.x - b.x, p.y - b.y);
+      const step = Math.min(14, d / 3);
+      return d ? { x: b.x + (p.x - b.x) * step / d, y: b.y + (p.y - b.y) * step / d } : b;
+    };
+    const start = approach(a), end = approach(c);
+    shape.push(...Array.from({ length: 9 }, (_, j) => quad(start, b, end, j / 8)));
+  }
+  shape.push(points[points.length - 1]);
+  const distance = [0];
+  for (let i = 1; i < shape.length; i++) distance.push(distance[i - 1] + Math.hypot(shape[i].x - shape[i - 1].x, shape[i].y - shape[i - 1].y));
+  let j = 1;
+  return Array.from({ length: 61 }, (_, i) => {
+    const at = distance[distance.length - 1] * i / 60;
+    while (j < distance.length - 1 && distance[j] < at) j++;
+    const k = (at - distance[j - 1]) / (distance[j] - distance[j - 1] || 1);
+    return { x: lerp(shape[j - 1].x, shape[j].x, k), y: lerp(shape[j - 1].y, shape[j].y, k) };
+  });
+}
+
 export function startMap(canvas: HTMLCanvasElement, opts: MapOptions): () => void {
   let raf = 0;
   let stopped = false;
@@ -93,19 +118,35 @@ export function startMap(canvas: HTMLCanvasElement, opts: MapOptions): () => voi
   let last = 0;
   let mouse: Point | null = null;
   let hover: MapHit | null = null;
+  const routeLabels: { id: string; left: number; right: number; y: number; h: number }[] = [];
   const fill = new Map<string, number>();
   const parts = new Map<string, Particle[]>();
 
   const layout = (W: number, H: number): Geo => {
     const { servers, tunnels } = opts.data();
     const narrow = W < 640;
-    const pos = place(
-      servers.map((s) => s.id),
-      W,
-      H,
-      narrow,
-      opts.rtl(),
-    );
+    const ranked = servers.map((s) => s.id);
+    // For a small graph, follow the configured outgoing cables from an ingress.
+    // Other graphs still use the perimeter layout so disconnected nodes remain legible.
+    const head = ranked.find((id) => !tunnels.some((t) => t.b === id) && tunnels.some((t) => t.a === id));
+    if (head) {
+      const connected = [head];
+      while (connected.length < ranked.length) {
+        const last = connected[connected.length - 1];
+        const outgoing = tunnels.filter((t) => t.a === last && ranked.includes(t.b) && !connected.includes(t.b));
+        const next = outgoing.find((t) => tunnels.some((other) => other.a === t.b && !connected.includes(other.b))) ?? outgoing[0];
+        if (!next) break;
+        connected.push(next.b);
+      }
+      ranked.splice(0, ranked.length, ...connected, ...ranked.filter((id) => !connected.includes(id)));
+    }
+    const linear = ranked.length >= 2 && ranked.length <= 4;
+    const rtl = opts.rtl();
+    const pos = linear ? Object.fromEntries(ranked.map((id, i) => {
+      const k = i / (ranked.length - 1);
+      const x = 95 + (W - 190) * k;
+      return [id, narrow ? { x: W * (rtl ? 0.60 : 0.4), y: 62 + (H - 138) * k } : { x: rtl ? W - x : x, y: H * .56 }];
+    })) : place(ranked, W, H, narrow, rtl);
     // Links between the same two servers bend apart, one to each side in turn.
     const seen = new Map<string, number>();
     const links = tunnels
@@ -130,7 +171,19 @@ export function startMap(canvas: HTMLCanvasElement, opts: MapOptions): () => voi
         const side = k % 2 === 0 ? 1 : -1;
         const bend = (0.12 * d + Math.ceil(k / 2) * (narrow ? 22 : 30)) * (k === 0 ? 1 : side);
         const c = { x: mid.x + nx * bend, y: mid.y + ny * bend };
-        const pts = Array.from({ length: 61 }, (_, i) => quad(p0, c, p1, i / 60));
+        let pts = Array.from({ length: 61 }, (_, i) => quad(p0, c, p1, i / 60));
+        const adjacent = Math.abs(ranked.indexOf(t.a) - ranked.indexOf(t.b)) === 1;
+        if (linear && adjacent && k === 0) {
+          pts = Array.from({ length: 61 }, (_, i) => ({ x: lerp(p0.x, p1.x, i / 60), y: lerp(p0.y, p1.y, i / 60) }));
+        } else if (linear) {
+          // Alternatives leave the main backbone via an orthogonal bypass with rounded elbows.
+          const lane = narrow
+            ? clamp(W * (rtl ? .24 : .76) + (rtl ? -1 : 1) * k * 18, 30, W - 30)
+            : Math.max(54, H * .29 - k * 26);
+          pts = cable(narrow
+            ? [p0, { x: lane, y: p0.y }, { x: lane, y: p1.y }, p1]
+            : [p0, { x: p0.x, y: lane }, { x: p1.x, y: lane }, p1]);
+        }
         let len = 0;
         for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
         return { t, pts, len };
@@ -163,13 +216,6 @@ export function startMap(canvas: HTMLCanvasElement, opts: MapOptions): () => voi
     const rtl = opts.rtl();
     ctx.clearRect(0, 0, W, H);
 
-    // The ground: a quiet grid of dots.
-    ctx.fillStyle = rgba(P.text3, P.night ? 0.16 : 0.22);
-    const step = g.narrow ? 22 : 28;
-    for (let y = step / 2; y < H; y += step) {
-      for (let x = step / 2; x < W; x += step) ctx.fillRect(x - 0.75, y - 0.75, 1.5, 1.5);
-    }
-
     // Links.
     ctx.lineCap = "round";
     for (const ch of g.links) {
@@ -188,7 +234,7 @@ export function startMap(canvas: HTMLCanvasElement, opts: MapOptions): () => voi
           else ctx.lineTo(ch.pts[i].x, ch.pts[i].y);
         }
       };
-      ctx.lineWidth = g.narrow ? 8 : 10;
+      ctx.lineWidth = g.narrow ? 8 : 12;
       ctx.strokeStyle = rgba(P.text3, P.night ? (lit ? 0.3 : 0.16) : lit ? 0.32 : 0.2);
       path(0, 1);
       ctx.stroke();
@@ -203,14 +249,9 @@ export function startMap(canvas: HTMLCanvasElement, opts: MapOptions): () => voi
       }
       const w = Math.min(shown, reach);
       if (w > 0.01 && t.st !== "warn") {
-        const a = ch.pts[0];
-        const b = ch.pts[60];
-        const grad = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
-        grad.addColorStop(0, P.waterDeep);
-        grad.addColorStop(1, lit ? P.waterBright : P.water);
-        ctx.lineWidth = g.narrow ? 3.5 : 4.5;
-        ctx.strokeStyle = grad;
-        ctx.globalAlpha = still ? 0.35 + 0.65 * clamp(t.rate / 400, 0.2, 1) : 1;
+        ctx.lineWidth = g.narrow ? 3.4 : 4.5;
+        ctx.strokeStyle = t.st === "down" ? P.danger : (lit ? P.waterBright : P.water);
+        ctx.globalAlpha = 1;
         path(0, w);
         ctx.stroke();
         ctx.globalAlpha = 1;
@@ -243,7 +284,7 @@ export function startMap(canvas: HTMLCanvasElement, opts: MapOptions): () => voi
         while (list.length < want) list.push({ k: Math.random(), dir: Math.random() < 0.8 ? -1 : 1, s: 0.5 + Math.random() * 0.7 });
         list.length = Math.min(list.length, want);
         const v = clamp(50 + t.rate * 0.35, 50, 240) / ch.len;
-        ctx.globalCompositeOperation = P.night ? "lighter" : "source-over";
+        ctx.fillStyle = P.waterBright;
         for (const q of list) {
           q.k += q.dir * v * dt * (q.dir < 0 ? 1 : 0.8);
           if (q.k < 0) q.k += 1;
@@ -254,9 +295,11 @@ export function startMap(canvas: HTMLCanvasElement, opts: MapOptions): () => voi
           const f = i - i0;
           const a = ch.pts[i0];
           const b = ch.pts[Math.min(60, i0 + 1)];
-          const r = (q.dir < 0 ? 6 : 4.5) * q.s * (g.narrow ? 0.8 : 1);
+          const r = (q.dir < 0 ? 2 : 1.5) * q.s * (g.narrow ? 0.8 : 1);
           ctx.globalAlpha = q.dir < 0 ? 1 : 0.6;
-          ctx.drawImage(P.sprite, lerp(a.x, b.x, f) - r, lerp(a.y, b.y, f) - r, r * 2, r * 2);
+          ctx.beginPath();
+          ctx.arc(lerp(a.x, b.x, f), lerp(a.y, b.y, f), r, 0, 6.28);
+          ctx.fill();
         }
         ctx.globalAlpha = 1;
         ctx.globalCompositeOperation = "source-over";
@@ -267,9 +310,10 @@ export function startMap(canvas: HTMLCanvasElement, opts: MapOptions): () => voi
     // drawn on its own, left to right, so a number and its unit never turn around in RTL.
     ctx.textBaseline = "middle";
     ctx.direction = "ltr";
+    routeLabels.length = 0;
     g.links.forEach((ch, i) => {
       const t = current(ch.t);
-      const p = ch.pts[Math.round((0.42 + 0.08 * (i % 3)) * 60)];
+      const p = ch.pts[Math.round((g.narrow && g.links.length < 5 ? .47 : 0.42 + 0.08 * (i % 3)) * 60)];
       const fs = g.narrow ? 10 : 12;
       const nameFont = uiFont(600, fs);
       const valueFont = uiFont(500, fs);
@@ -282,11 +326,31 @@ export function startMap(canvas: HTMLCanvasElement, opts: MapOptions): () => voi
       const w = nw + gap + vw + padX * 2 + 8;
       const h = g.narrow ? 18 : 22;
       const x = clamp(p.x - w / 2, 6, W - w - 6);
-      const y = clamp(p.y, h, H - h);
+      const preferredY = clamp(p.y, h, H - h);
+      let y = preferredY;
+      if (g.narrow) {
+        const clearance = 5;
+        const nearby = routeLabels.filter((box) => x < box.right + clearance && x + w > box.left - clearance);
+        const delta = (box: typeof routeLabels[number]) => (h + box.h) / 2 + clearance;
+        const candidates = [preferredY, ...nearby.flatMap((box) => [box.y - delta(box), box.y + delta(box)])]
+          .filter((cy) => cy >= h && cy <= H - h && nearby.every((box) => Math.abs(cy - box.y) >= delta(box)))
+          .sort((a, b) => Math.abs(a - preferredY) - Math.abs(b - preferredY));
+        if (!candidates.length) return; // Route remains visible and available in the list below.
+        y = candidates[0];
+        if (Math.abs(y - preferredY) > 1) {
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(clamp(p.x, x + 3, x + w - 3), y + Math.sign(p.y - y) * h / 2);
+          ctx.strokeStyle = rgba(P.text3, 0.6);
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+      }
+      routeLabels.push({ id: t.id, left: x, right: x + w, y, h });
       const lit = hover?.kind === "tunnel" && hover.id === t.id;
       ctx.fillStyle = rgba(P.night ? P.skyTop : "#fffaf1", P.night ? 0.92 : 0.96);
       ctx.beginPath();
-      ctx.roundRect(x, y - h / 2, w, h, h / 2);
+      ctx.roundRect(x, y - h / 2, w, h, 3);
       ctx.fill();
       ctx.strokeStyle = t.st === "down" ? rgba(P.danger, 0.65) : t.st === "up" ? rgba(P.water, lit ? 0.9 : 0.4) : rgba(P.gold, lit ? 0.7 : 0.25);
       ctx.lineWidth = lit ? 1.5 : 1;
@@ -316,15 +380,11 @@ export function startMap(canvas: HTMLCanvasElement, opts: MapOptions): () => voi
       const lit = hover?.kind === "server" && hover.id === s.id;
       const state = s.st === "up" ? P.water : s.st === "warn" ? P.warn : P.danger;
       const r = g.r + (lit ? 2 : 0);
-      ctx.fillStyle = rgba(state, P.night ? 0.14 : 0.16);
-      ctx.beginPath();
-      ctx.arc(x, y, r + 7, 0, 6.28);
-      ctx.fill();
       ctx.fillStyle = P.night ? P.skyTop : "#fffaf1";
       ctx.strokeStyle = state;
       ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.arc(x, y, r, 0, 6.28);
+      ctx.roundRect(x - r, y - r, r * 2, r * 2, 4);
       ctx.fill();
       ctx.stroke();
       // A small server: two drive bays, each with its light.
@@ -341,18 +401,19 @@ export function startMap(canvas: HTMLCanvasElement, opts: MapOptions): () => voi
         ctx.arc(x + bw / 2 - bh * 0.55, y + dy, 1.4, 0, 6.28);
         ctx.fill();
       }
-      ctx.textAlign = "center";
+      const sideLabel = g.narrow && servers.length >= 2 && servers.length <= 4;
+      ctx.textAlign = sideLabel ? (rtl ? "left" : "right") : "center";
       ctx.font = uiFont(600, g.narrow ? 11 : 14);
       ctx.fillStyle = P.text;
       const nw = ctx.measureText(s.name).width;
-      const lx = clamp(x, nw / 2 + 8, W - nw / 2 - 8);
-      const ny = y + r + (g.narrow ? 16 : 20);
-      ctx.fillText(s.name, lx, ny);
-      if (!g.narrow) {
-        ctx.font = uiFont(400, 12);
-        ctx.fillStyle = P.text3;
-        ctx.fillText(s.sub, lx, ny + 17);
-      }
+      const lx = sideLabel ? x + (rtl ? 1 : -1) * (r + 6) : clamp(x, nw / 2 + 8, W - nw / 2 - 8);
+      const ny = sideLabel ? y - 6 : y + r + (g.narrow ? 16 : 20);
+      const labelRoom = sideLabel ? Math.max(12, rtl ? W - lx - 6 : lx - 6) : W - 16;
+      ctx.fillText(s.name, lx, ny, labelRoom);
+      ctx.font = uiFont(500, g.narrow ? 10 : 12);
+      ctx.fillStyle = P.text3;
+      ctx.fillText(s.sub, lx, ny + (g.narrow ? 13 : 17), labelRoom);
+
     }
 
     if (mouse) {
@@ -370,6 +431,8 @@ export function startMap(canvas: HTMLCanvasElement, opts: MapOptions): () => voi
       const p = g.pos[s.id];
       if (p && Math.abs(x - p.x) < g.r + 34 && y > p.y - g.r - 8 && y < p.y + g.r + 42) return { kind: "server", id: s.id, x, y };
     }
+    const label = routeLabels.find((box) => x >= box.left && x <= box.right && Math.abs(y - box.y) <= box.h / 2);
+    if (label) return { kind: "tunnel", id: label.id, x, y };
     let best: MapHit | null = null;
     let bd = 14;
     for (const ch of g.links) {
@@ -394,8 +457,10 @@ export function startMap(canvas: HTMLCanvasElement, opts: MapOptions): () => voi
     hover = null;
     canvas.style.cursor = "default";
   };
-  const onClick = () => {
-    if (hover) opts.onOpen(hover);
+  const onClick = (e: MouseEvent) => {
+    const r = canvas.getBoundingClientRect();
+    const target = geo && hit(geo, opts.data(), e.clientX - r.left, e.clientY - r.top);
+    if (target) opts.onOpen(target);
   };
   canvas.addEventListener("pointermove", onMove);
   canvas.addEventListener("pointerleave", onLeave);

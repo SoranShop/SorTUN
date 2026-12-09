@@ -13,7 +13,12 @@ use sortun_panel::hub::{Hub, LOCAL};
 use sortun_panel::manage::Systemd;
 
 async fn ended(hub: &Hub, id: &str) -> Bench {
-    for _ in 0..1200 {
+    ended_within(hub, id, Duration::from_secs(60)).await
+}
+
+async fn ended_within(hub: &Hub, id: &str, wait: Duration) -> Bench {
+    let deadline = tokio::time::Instant::now() + wait;
+    while tokio::time::Instant::now() < deadline {
         let b = hub.bench.get(id).expect("the run is known");
         if !matches!(b.state.as_str(), "probe" | "speed") {
             return b;
@@ -75,6 +80,7 @@ async fn two_servers_are_benchmarked_scored_and_the_result_kept() {
         external_engines: !installed.is_empty(),
         wireguard: None,
         quick: false,
+        full_matrix: false,
         hosts: HashMap::from([
             (LOCAL.to_owned(), "127.0.0.1".to_owned()),
             (remote.clone(), "127.0.0.1".to_owned()),
@@ -121,15 +127,6 @@ async fn two_servers_are_benchmarked_scored_and_the_result_kept() {
     }
     for c in &ok {
         assert!(c.latency.as_ref().unwrap().received > 0, "{c:#?}");
-    }
-    for engine in installed.split(',').filter(|e| !e.is_empty()) {
-        assert!(engines.contains(&engine));
-        assert!(
-            ok.iter().any(|c| c.transport == engine
-                && c.download_mbps.is_some_and(|x| x > 0.0)
-                && c.upload_mbps.is_some_and(|x| x > 0.0)),
-            "{engine}: {done:#?}"
-        );
     }
     // wss once more with the server name asked for.
     assert!(
@@ -191,6 +188,40 @@ async fn two_servers_are_benchmarked_scored_and_the_result_kept() {
         && c.download_mbps.is_some_and(|n| n > 0.0)
         && c.upload_mbps.is_some_and(|n| n > 0.0)));
     assert!(bench::last(&hub, LOCAL, &remote).unwrap().unwrap().quick);
+
+    // Exhaustive mode transfers actual payload in both directions for every successful
+    // candidate. The normal and quick paths above must remain selective and fast.
+    let mut full = ask("gaming");
+    full.full_matrix = true;
+    let id = bench::start(&hub, full).unwrap();
+    let exhaustive = ended_within(&hub, &id, Duration::from_secs(180)).await;
+    assert_eq!(exhaustive.state, "done", "{exhaustive:#?}");
+    assert!(exhaustive.full_matrix);
+    assert_eq!(exhaustive.speed_total, Some(exhaustive.speed_done));
+    let exhaustive_ok: Vec<_> = exhaustive
+        .candidates
+        .iter()
+        .filter(|c| c.state == "ok")
+        .collect();
+    assert!(exhaustive_ok.len() > measured.len(), "{exhaustive:#?}");
+    for c in &exhaustive_ok {
+        assert!(c.download_mbps.is_some_and(|x| x > 0.0), "{c:#?}");
+        assert!(c.upload_mbps.is_some_and(|x| x > 0.0), "{c:#?}");
+    }
+    for engine in installed.split(',').filter(|e| !e.is_empty()) {
+        assert!(engines.contains(&engine));
+        for mode in ["direct", "reverse"] {
+            // External engines are measured on the server's default address only.
+            assert!(
+                exhaustive_ok.iter().any(|c| c.transport == engine
+                    && c.mode == mode
+                    && c.path == "public"
+                    && c.download_mbps.is_some_and(|x| x > 0.0)
+                    && c.upload_mbps.is_some_and(|x| x > 0.0)),
+                "{engine} {mode}: {exhaustive:#?}"
+            );
+        }
+    }
 
     // A run that is stopped ends at its next step, with what it had.
     let id = bench::start(&hub, ask("balanced")).unwrap();

@@ -106,7 +106,7 @@ export function Shell({
   );
 
   return (
-    <section id="app" className={`screen is-on ${rising ? "is-rising" : ""}`} aria-label={t("a11y.panel")}>
+    <section id="app" className={`screen is-on ops-shell ${rising ? "is-rising" : ""}`} aria-label={t("a11y.panel")}>
       <nav className="rail" aria-label={t("a11y.nav")}>
         <div className="brand">
           <img src={logo} alt="SorTUN" />
@@ -114,8 +114,10 @@ export function Shell({
             SorTUN<small>{t("boot.sub")}</small>
           </span>
         </div>
+        <span className="ops-nav-label">{lang === "fa" ? "مدیریت شبکه" : "WORKSPACE"}</span>
         <div className="rail-group">{PAGES.filter((p) => p !== "settings").map((p) => item(p))}</div>
         <div className="rail-spacer" />
+        <span className="ops-nav-label ops-nav-system">{lang === "fa" ? "پنل" : "SYSTEM"}</span>
         {item("settings")}
         <button className="rail-item rail-extra" type="button" onClick={onLogout}>
           <Icon name="exit" size={22} />

@@ -1447,6 +1447,21 @@ label.sp-opt { display: inline-flex; align-items: center; gap: var(--sp-2); min-
 .bench-part-bars .bar i { display: block; height: 100%; border-radius: inherit; background: var(--water); }
 
 /* the two after it */
+.bench-backup {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+  border: var(--hairline) solid var(--card-edge);
+  border-inline-start: 3px solid var(--accent);
+  border-radius: var(--r-3);
+}
+.bench-backup-main { display: grid; min-width: 0; gap: var(--sp-2); }
+.bench-backup h4, .bench-backup p { margin: 0; }
+.bench-backup .bench-chips strong { font-size: var(--fs-sm); }
+.bench-backup .bench-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 24rem; }
 .bench-rank { display: grid; margin: 0; padding: 0; list-style: none; border: var(--hairline) solid var(--card-edge); border-radius: var(--r-3); }
 .bench-rank li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); min-height: 46px; padding: var(--sp-1) var(--sp-4); border-top: var(--hairline) solid var(--card-edge); }
 .bench-rank li:first-child { border-top: 0; }
@@ -1735,4 +1750,138 @@ label.sp-opt { display: inline-flex; align-items: center; gap: var(--sp-2); min-
   .command-bridge::before { bottom: 100%; }
   .command-bridge::after { top: 100%; }
   .command-metrics > div { padding-inline: 3px; }
+}
+
+/* Operations workspace. These semantic overrides only theme the signed-in panel. */
+/* Operator's desk: flat work surfaces, a triage queue, and restrained color. */
+.ops-shell {
+  --bg: #191c1b; --sky-top: #121614; --stratum-1: #1d221f; --stratum-2: #252b27;
+  --stratum-3: #333b35; --earth: #181c19; --card: #1f2421; --card-2: #252b27;
+  --text: #f0eee3; --text-2: #c3c6b8; --text-3: #a4ac9d;
+  --accent: #c3d7a4; --accent-strong: #d7e6bd; --on-accent: #1a2415; --accent-soft: #2b3825;
+  --card-edge: #424a40; --line: #424a40; --line-strong: #75816f; --card-shadow: none;
+  --ops-map-bg: #171d19;
+}
+[data-theme="dawn"] .ops-shell {
+  --bg: #efede4; --sky-top: #f7f4e9; --stratum-1: #f7f5eb; --stratum-2: #e9e7db;
+  --stratum-3: #dfdfd1; --earth: #eeece1; --card: #f9f7ee; --card-2: #f0eee3;
+  --text: #252820; --text-2: #444a3d; --text-3: #51594a;
+  --accent: #365634; --accent-strong: #294927; --on-accent: #fdfcf4; --accent-soft: #e5ebd9;
+  --card-edge: #cccdbd; --line: #cccdbd; --line-strong: #7a816f; --card-shadow: none;
+  --ops-map-bg: #eeefe4;
+}
+#app.ops-shell { background: var(--bg); }
+.ops-shell .rail { gap: 3px; background: var(--sky-top); }
+.ops-shell .rail .brand { margin-block: 4px 24px; }
+.ops-shell .rail .brand img { border-radius: 4px; }
+.ops-shell .rail-item { border-radius: 4px; }
+.ops-shell .rail-item[aria-current="page"]::before { border-radius: 0; width: 2px; }
+.ops-shell .sky { background: var(--sky-top); backdrop-filter: none; }
+.ops-shell :is(.card, .stat-card, .btn, .square-btn, .search-btn) { border-radius: 4px; box-shadow: none; }
+.ops-shell .card.flush > .card-head { background: var(--card); }
+.ops-shell :is(.command-path, .bench-compare) { background: var(--card); border-radius: 4px; }
+.ops-nav-label { margin: 0 var(--sp-3) 4px; color: var(--text-3); font-size: .73rem; font-weight: 650; }
+.ops-nav-system { margin-block-start: var(--sp-3); }
+.ops-overview { min-width: 0; background: var(--card); border: 1px solid var(--card-edge); border-radius: 4px; }
+.ops-desk-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px 12px; padding: 14px 16px; border-block-end: 1px solid var(--line); }
+.ops-desk-heading h2 { margin: 0; font-size: var(--fs-md); line-height: 1.5; }
+.ops-overview-state { display: inline-flex; gap: 6px; align-items: center; color: var(--text-2); font-size: var(--fs-xs); }
+.ops-overview-state.is-stale { color: var(--warn); }
+.ops-desk-body .att-top { padding: 0; gap: 0; }
+.ops-desk-body .att-top h3 { margin: 0; padding: 10px 16px; display: flex; align-items: center; gap: 8px; font-size: var(--fs-xs); color: var(--text-2); }
+.ops-desk-body .att-top h3 > svg { color: var(--warn); }
+.ops-desk-body .att-top.danger h3 > svg { color: var(--danger); }
+.ops-desk-body .att-list { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.ops-desk-body .att-list li { border: 0; border-block-start: 1px solid var(--line); border-radius: 0; background: none; padding: 8px 12px; min-height: 48px; }
+.ops-desk-body .att-icon { border-radius: 3px; }
+.ops-desk-body .att-text { overflow-wrap: anywhere; }
+.ops-clear { display: flex; align-items: center; gap: 8px; margin: 0; padding: 16px; color: var(--text-2); font-size: var(--fs-sm); }
+.ops-overview-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px; border-block-start: 1px solid var(--line); }
+.ops-overview-actions .btn { flex: 1 0 auto; justify-content: center; min-height: 40px; }
+.ops-overview-actions .btn-ghost { border: 1px solid var(--line-strong); }
+.ops-shell .map-band { background: var(--ops-map-bg); }
+@media (min-width: 1280px) {
+  #app.ops-shell { grid-template-columns: 184px minmax(0, 1fr); }
+  .ops-shell .content { padding-inline: clamp(22px, 2.25vw, 40px); }
+}
+@media (max-width: 1279px) { .ops-nav-label { display: none; } }
+@media (max-width: 767px) {
+  .ops-shell .rail { gap: 2px; }
+  .ops-shell .rail-item[aria-current="page"]::before { display: none; }
+}
+
+.ops-shell .t-bar i { background: var(--water); }
+
+/* The topology is the workspace. Its attached dock is a keyboard-readable index of the cables. */
+.ops-shell .topology-page {
+  --topology-deck: #151d21;
+  --topology-panel: #202a30;
+  --topology-line: #48575c;
+  --topology-ink: #e6eceb;
+  --topology-muted: #b6c4c6;
+  --water: #72d1c2;
+  --water-bright: #9de0d4;
+  --danger: #ffa89d;
+  --warn: #efc67b;
+}
+[data-theme="dawn"] .ops-shell .topology-page {
+  --topology-deck: #e8efef;
+  --topology-panel: #f3f6f5;
+  --topology-line: #aebfc2;
+  --topology-ink: #17282d;
+  --topology-muted: #3d575e;
+  --water: #086d64;
+  --water-bright: #0e7f72;
+  --danger: #942a27;
+  --warn: #775012;
+}
+.topology-workbench {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(245px, 24%, 300px);
+  min-width: 0;
+  border: 1px solid var(--topology-line);
+  background: var(--topology-panel);
+  color: var(--topology-ink);
+}
+.topology-stage { min-width: 0; }
+.topology-stage-head { padding: 14px 18px 12px; display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 16px; }
+.topology-stage-head h2 { font-size: 1.16rem; margin: 0; }
+.topology-stage-head p { color: var(--topology-muted); margin: 3px 0 0; font-size: var(--fs-xs); }
+.topology-stage-head .map-legend { color: var(--topology-muted); align-self: center; padding: 0; row-gap: 4px; }
+.topology-page .map-band {
+  background: var(--topology-deck);
+  border-block-start: 1px solid var(--topology-line);
+  --text: var(--topology-ink);
+  --text-3: var(--topology-muted);
+  --sky-top: var(--topology-panel);
+}
+.topology-page #map { height: clamp(405px, 67vh, 760px); }
+.topology-empty { position: absolute; inset-block-end: 12%; inset-inline: 8%; text-align: center; font-size: var(--fs-sm); color: var(--topology-muted); pointer-events: none; }
+.topology-page .ops-overview {
+  border: 0;
+  border-inline-start: 1px solid var(--topology-line);
+  border-radius: 0;
+  background: transparent;
+  align-self: stretch;
+}
+.topology-page .ops-overview-actions { border-block: 0 1px solid var(--topology-line); }
+.topology-page .ops-desk-heading { border-color: var(--topology-line); }
+.topology-stale { padding: 0 14px; }
+.topology-index h3 { margin: 0; padding: 12px 14px 8px; font-size: var(--fs-sm); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.topology-index h3 .num { color: var(--topology-muted); }
+.topology-index p { margin: 0; padding: 0 14px 12px; font-size: var(--fs-xs); color: var(--topology-muted); }
+.topology-index ul { list-style: none; margin: 0; padding: 0; }
+.topology-route { width: 100%; display: grid; grid-template-columns: auto minmax(55px, 1fr) minmax(40px, auto); align-items: center; gap: 8px; padding: 9px 13px; border: 0; border-top: 1px solid var(--line); background: transparent; color: var(--topology-ink); text-align: start; }
+.topology-route:hover { background: var(--accent-soft); }
+.topology-route-copy { min-width: 0; overflow-wrap: anywhere; }
+.topology-route strong { display: block; font-size: var(--fs-sm); }
+.topology-route .t-route { flex-wrap: wrap; gap: 3px; margin: 2px 0 0; display: flex; align-items: center; color: var(--topology-muted); font-size: var(--fs-xs); }
+.topology-route-health { justify-self: end; max-width: 90px; color: var(--topology-muted); text-align: end; font-size: var(--fs-xs); }
+.topology-route-health.up { color: var(--water); } .topology-route-health.warn { color: var(--warn); } .topology-route-health.down { color: var(--danger); }
+.topology-page .ops-desk-body > details { margin: 10px 12px 12px; }
+@media (max-width: 900px) {
+  .topology-workbench { grid-template-columns: minmax(0, 1fr); }
+  .topology-page #map { height: clamp(375px, 52svh, 520px); }
+  .topology-page .ops-overview { border-inline-start: 0; border-block-start: 1px solid var(--topology-line); }
+  .topology-stage-head { padding-inline: 13px; }
 }

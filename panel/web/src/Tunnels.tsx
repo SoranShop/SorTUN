@@ -96,6 +96,7 @@ import { useNetworks } from "./Networks";
 import { linkWithAddress } from "./GreChoice";
 import { AutoRestartBlock } from "./AutoRestart";
 import { Wizard } from "./Wizard";
+import { EasySetup } from "./EasySetup";
 import { TunnelEdit } from "./TunnelEdit";
 import { transportLabel } from "./transport";
 import { ResetUsage, UsagePanel, useUsage, volume } from "./Usage";
@@ -712,6 +713,8 @@ export function TunnelsPage({
   open,
   setOpen,
   onChanged,
+  openEasy,
+  onConsumeEasy,
 }: {
   servers: ServerInfo[];
   live: Live;
@@ -719,6 +722,8 @@ export function TunnelsPage({
   open: string | null;
   setOpen: (name: string | null) => void;
   onChanged: () => void;
+  openEasy?: boolean;
+  onConsumeEasy?: () => void;
 }) {
   const { t, num, toast } = useApp();
   const span = useSpan();
@@ -726,6 +731,12 @@ export function TunnelsPage({
   const paired = pairTunnels(servers);
   const online = servers.filter((s) => s.online);
   const [wizard, setWizard] = useState(false);
+  const [easy, setEasy] = useState(false);
+  useEffect(() => {
+    if (!openEasy || open || !loaded) return;
+    setEasy(true);
+    onConsumeEasy?.();
+  }, [openEasy, open, onConsumeEasy, loaded]);
   const [renaming, setRenaming] = useState<string | null>(null);
   // The order being arranged, while the page is in its Arrange mode; a saved one is shown
   // until the next reading of the servers has it too.
@@ -851,6 +862,11 @@ export function TunnelsPage({
           }}
         />
       )}
+      {easy && <EasySetup servers={servers} onClose={() => setEasy(false)} onCreated={(name) => {
+        setEasy(false);
+        setOpen(name);
+        onChanged();
+      }} />}
       {wizard && (
         <Wizard
           servers={servers}
@@ -943,6 +959,10 @@ export function TunnelsPage({
                 {t("arr.start")}
               </button>
             )}
+            <button className="btn btn-ghost btn-sm" type="button" onClick={() => setEasy(true)}>
+              <Icon name="gauge" size={18} />
+              {t("easy.title")}
+            </button>
             <button className="btn btn-primary btn-sm" type="button" disabled={online.length < 2} title={online.length < 2 ? t("tun.needTwo") : undefined} onClick={() => setWizard(true)}>
               <span className="shine" />
               <Icon name="plus" size={18} />

@@ -1,3 +1,4 @@
+import { OpsOverview } from "./OpsOverview";
 import { SectionGuide } from "./SectionGuide";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api, kindLabel } from "./api";
@@ -20,14 +21,9 @@ import { AgentPortField, agentPortError, agentPortOf, agentPortOk } from "./Agen
 import { ArrangeServers, arranged } from "./Arrange";
 import { hostPort, linkPorts, reverseOk, transportLabel } from "./transport";
 import { ServerUsageDialog, ServerUsageLine, UsageSettingsRows } from "./Usage";
-import { Card, CodeBlock, CopyValue, Dialog, Empty, Icon, Menu, Odo, Seg, Sep, Skeleton, Sparkline, Stat, StatePill, useAgo } from "./ui";
+import { Card, CodeBlock, CopyValue, Dialog, Icon, Menu, Seg, Sep, Skeleton, StatePill, useAgo } from "./ui";
 
 // ---------------------------------------------------------------- the map
-
-// The total throughput of the last few minutes, kept while the panel is open (every reading
-// of the servers adds one), for the small line under the big number.
-const throughput: number[] = [];
-let lastReading: ServerInfo[] | null = null;
 
 export function MapPage({
   servers,
@@ -44,7 +40,7 @@ export function MapPage({
   outdated: number;
   onUpdateServers: () => void;
 }) {
-  const { t, num, low } = useApp();
+  const { t, num, low, lang } = useApp();
   const ago = useAgo();
   const canvas = useRef<HTMLCanvasElement>(null);
   const band = useRef<HTMLDivElement>(null);
@@ -59,7 +55,20 @@ export function MapPage({
   const nav = useRef(navigate);
   nav.current = navigate;
   data.current = {
-    servers: servers.map((s) => ({ id: s.id, name: s.name, sub: s.local ? t("role.local") : `${s.arch} · ${s.version}`, st: live.state === "lost" ? ("warn" as const) : s.online ? ("up" as const) : ("down" as const) })),
+    servers: servers.map((s) => {
+      const entry = tunnels.some((x) => x.entry?.server.id === s.id);
+      const exit = tunnels.some((x) => x.exit?.server.id === s.id);
+      const roles = [
+        entry && (lang === "fa" ? "ورودی" : "Entry"),
+        exit && (lang === "fa" ? "خروجی" : "Exit"),
+      ].filter(Boolean);
+      return {
+        id: s.id,
+        name: s.name,
+        sub: roles.join(" / ") || (s.local ? t("role.local") : s.arch),
+        st: live.state === "lost" ? "warn" : s.online ? "up" : "down",
+      };
+    }),
     tunnels: tunnels
       .filter((x) => x.paired)
       .map((x) => {
@@ -81,7 +90,7 @@ export function MapPage({
     if (!canvas.current) return;
     return startMap(canvas.current, {
       data: () => data.current,
-      palette: paletteNow,
+      palette: () => paletteNow(canvas.current ?? document.documentElement),
       low: () => lowRef.current,
       rtl: () => document.documentElement.dir === "rtl",
       onHover: setTip,
@@ -90,44 +99,16 @@ export function MapPage({
     // the canvas is there only once the first reading came
   }, [loaded]);
 
-  const up = tunnels.filter((x) => toneOf(x.name) === "up");
-  const sampled = tunnels.filter((x) => x.state === "up" && healthOf(x.name) !== "stale");
-  const total = sampled.reduce((n, x) => n + x.rate, 0);
-  if (loaded && servers !== lastReading) {
-    lastReading = servers;
-    throughput.push(total);
-    if (throughput.length > 72) throughput.shift();
-  }
-  const rate = rateParts(total);
-  const conns = sampled.reduce((n, x) => n + x.connections, 0);
   const online = servers.filter((s) => s.online);
   const offline = servers.filter((s) => !s.online);
   const hot = online.filter((s) => (s.health?.cpu_pct ?? 0) > 85);
   const broken = tunnels.filter((x) => healthOf(x.name) === "disconnected");
   const blocked = tunnels.filter((x) => healthOf(x.name) === "blocked");
   const crowded = tunnels.filter((x) => healthOf(x.name) !== "blocked" && healthOf(x.name) !== "stale" && x.capacity && x.capacity.streams >= x.capacity.max * 0.8);
-  const maxRate = Math.max(1, ...tunnels.map((x) => x.rate));
   const hoveredServer = tip?.kind === "server" ? servers.find((s) => s.id === tip.id) : undefined;
   const hoveredTunnel = tip?.kind === "tunnel" ? tunnels.find((x) => x.name === tip.id) : undefined;
   const bandW = band.current?.clientWidth ?? 800;
-  const count = (s: ReturnType<typeof toneOf>) => tunnels.filter((x) => toneOf(x.name) === s).length;
-
-  if (!loaded) {
-    return (
-      <div className="page is-on">
-        <div className="stats">
-          {[0, 1, 2, 3].map((i) => (
-            <div className="card stat-card" key={i}>
-              <Skeleton rows={1} height={64} />
-            </div>
-          ))}
-        </div>
-        <div className="card">
-          <Skeleton rows={1} height={380} />
-        </div>
-      </div>
-    );
-  }
+  if (!loaded) return <div className="page is-on topology-loading"><Skeleton rows={1} height={440} /></div>;
 
   const attention: { key: string; tone: "danger" | "warn"; icon: string; text: string; action?: [string, () => void] }[] = [
     ...broken.map((x) => ({
@@ -172,273 +153,163 @@ export function MapPage({
   const danger = attention.some((a) => a.tone === "danger");
 
   return (
-    <div className="page is-on dash">
-      {/* What needs a hand comes first, above the numbers: an offline server must not wait below the map. */}
-      {attention.length > 0 && (
-        <section className={`card att-top ${danger ? "danger" : "warn"}`} aria-labelledby="att-h">
-          <h2 id="att-h">
-            <Icon name="alert" size={18} />
-            {t("att.title")}
-            <span className="att-count num">{num(attention.length)}</span>
-          </h2>
-          <ul className="att-list">
-            {attention.map((a) => (
-              <li key={a.key} className={a.tone}>
-                <span className="att-icon" aria-hidden="true">
-                  <Icon name={a.icon} size={16} />
-                </span>
-                <span className="att-text">{a.text}</span>
-                {a.action && (
-                  <button className="btn btn-ghost btn-xs" type="button" onClick={a.action[1]}>
-                    {a.action[0]}
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      <SectionGuide section="map" />
-      {live.state === "lost" && <p className="warn-text small" role="status">{t("command.staleHint")}</p>}
-
-      <div className="stats">
-        <div className="card stat-card hero">
-          <Stat label={t("m.through")} icon="pulse" tone="water" value={<Odo value={num(rate.value, rate.decimals)} />} unit={rate.unit}>
-            <Sparkline values={throughput} />
-          </Stat>
-        </div>
-        <div className="card stat-card">
-          <Stat label={t("m.conns")} icon="link" value={<Odo value={num(conns)} />} note={t("m.connsNote", { n: num(sampled.length) })} />
-        </div>
-        <div className="card stat-card">
-          <Stat
-            label={t("m.tunnels")}
-            icon="tunnels"
-            value={<Odo value={num(up.length)} />}
-            unit={`${t("m.of")} ${num(tunnels.length)}`}
-            note={
-              tunnels.length ? (
-                <span className="state-bar" aria-hidden="true">
-                  {(["up", "warn", "down", "off"] as const).map((s) => count(s) > 0 && <i key={s} className={s} style={{ flexGrow: count(s) }} />)}
-                </span>
-              ) : undefined
-            }
-          />
-        </div>
-        <div className="card stat-card">
-          <Stat
-            label={t("m.servers")}
-            icon="servers"
-            value={<Odo value={num(online.length)} />}
-            unit={`${t("m.of")} ${num(servers.length)}`}
-            tone={offline.length ? "danger" : undefined}
-            note={offline.length ? t("m.offlineNote", { names: offline.map((s) => s.name).join("، ") }) : t("m.allOnline")}
-          />
-        </div>
-      </div>
-
-      <section className="card flush map-card" aria-labelledby="map-h">
-        <header className="card-head">
-          <div className="card-titles">
-            <h2 id="map-h">{t("map.title")}</h2>
-            <p>{t("map.hint")}</p>
-          </div>
-          <div className="map-legend" aria-hidden="true">
-            <span>
-              <i className="dot up" />
-              {t("command.path.checked")}
-            </span>
-            <span>
-              <i className="dot warn" />
-              {t("map.unverified")}
-            </span>
-            <span>
-              <i className="dot down" />
-              {t("st.down")}
-            </span>
-            <span>
-              <i className="dot off" />
-              {t("st.off")}
-            </span>
-          </div>
-        </header>
-        <div className="map-band" ref={band}>
-          <canvas id="map" ref={canvas} role="img" aria-label={t("nav.map")} aria-describedby="map-alt" />
-          {tip && (hoveredServer || hoveredTunnel) && (
-            <div className="map-tip is-on" style={{ left: Math.max(8, Math.min(tip.x + 16, bandW - 250)), top: tip.y + 16 }}>
-              {hoveredServer && (
-                <>
-                  <b>
-                    <i className={`dot ${hoveredServer.online ? "up" : "down"}`} /> {hoveredServer.name}
-                  </b>
-                  <div className="row">
-                    <span>{t("srv.cpu")}</span>
-                    <span className="num">{hoveredServer.health?.cpu_pct != null ? `${num(Math.round(hoveredServer.health.cpu_pct))}%` : "—"}</span>
-                  </div>
-                  <div className="row">
-                    <span>{t("srv.ram")}</span>
-                    <span className="num">{hoveredServer.health?.mem_total ? `${num(Math.round(((hoveredServer.health.mem_used ?? 0) * 100) / hoveredServer.health.mem_total))}%` : "—"}</span>
-                  </div>
-                  <div className="row">
-                    <span>{t("tip.tunnels")}</span>
-                    <span className="num">{num(hoveredServer.tunnels.length)}</span>
-                  </div>
-                </>
-              )}
-              {hoveredTunnel && (
-                <>
-                  <b>
-                    <i className={`dot ${toneOf(hoveredTunnel.name)}`} /> {hoveredTunnel.name}
-                  </b>
-                  <div className="row">
-                    <span className="mono">
-                      {hoveredTunnel.entry?.server.name} → {hoveredTunnel.exit?.server.name}
-                    </span>
-                  </div>
-                  <div className="row">{t(`command.path.${healthOf(hoveredTunnel.name)}`)}</div>
-                  <div className="row">
-                    <span>{t("t.rate")}</span>
-                    <span className="num" dir="ltr">
-                      {hoveredTunnel.state === "up" && healthOf(hoveredTunnel.name) !== "stale" ? `${num(rateParts(hoveredTunnel.rate).value, rateParts(hoveredTunnel.rate).decimals)} ${rateParts(hoveredTunnel.rate).unit}` : "—"}
-                    </span>
-                  </div>
-                  <div className="row">
-                    <span>{t("tun.conns")}</span>
-                    <span className="num">{hoveredTunnel.state === "up" && healthOf(hoveredTunnel.name) !== "stale" ? num(hoveredTunnel.connections) : "—"}</span>
-                  </div>
-                  {hoveredTunnel.rtt != null && healthOf(hoveredTunnel.name) !== "stale" && (
+    <div className="page is-on topology-page">
+      <div className="topology-workbench">
+        <section className="topology-stage" aria-labelledby="map-h">
+          <header className="topology-stage-head">
+            <div className="card-titles">
+              <h2 id="map-h">{lang === "fa" ? "نقشهٔ اتصال تانل‌ها" : "Tunnel topology"}</h2>
+              <p>{lang === "fa" ? "هر خط یک تانل است. برای دیدن جزئیات، خط یا نام تانل را انتخاب کنید." : "Each cable is a tunnel. Select a cable or its label to inspect it."}</p>
+            </div>
+            <div className="map-legend" aria-hidden="true">
+              <span>
+                <i className="dot up" />
+                {t("command.path.checked")}
+              </span>
+              <span>
+                <i className="dot warn" />
+                {t("map.unverified")}
+              </span>
+              <span>
+                <i className="dot down" />
+                {t("st.down")}
+              </span>
+              <span>
+                <i className="dot off" />
+                {t("st.off")}
+              </span>
+            </div>
+          </header>
+          <div className="map-band" ref={band}>
+            <canvas id="map" ref={canvas} role="img" aria-label={t("nav.map")} aria-describedby="map-alt" />
+            {tunnels.length === 0 && <div className="topology-empty">{t("t.emptyTitle")}</div>}
+            {tip && (hoveredServer || hoveredTunnel) && (
+              <div className="map-tip is-on" style={{ left: Math.max(8, Math.min(tip.x + 16, bandW - 250)), top: tip.y + 16 }}>
+                {hoveredServer && (
+                  <>
+                    <b>
+                      <i className={`dot ${hoveredServer.online ? "up" : "down"}`} /> {hoveredServer.name}
+                    </b>
                     <div className="row">
-                      <span>{t("tun.rtt")}</span>
-                      <span className="num" dir="ltr">
-                        {num(hoveredTunnel.rtt, 0)} ms
+                      <span>{t("srv.cpu")}</span>
+                      <span className="num">{hoveredServer.health?.cpu_pct != null ? `${num(Math.round(hoveredServer.health.cpu_pct))}%` : "—"}</span>
+                    </div>
+                    <div className="row">
+                      <span>{t("srv.ram")}</span>
+                      <span className="num">{hoveredServer.health?.mem_total ? `${num(Math.round(((hoveredServer.health.mem_used ?? 0) * 100) / hoveredServer.health.mem_total))}%` : "—"}</span>
+                    </div>
+                    <div className="row">
+                      <span>{t("tip.tunnels")}</span>
+                      <span className="num">{num(hoveredServer.tunnels.length)}</span>
+                    </div>
+                  </>
+                )}
+                {hoveredTunnel && (
+                  <>
+                    <b>
+                      <i className={`dot ${toneOf(hoveredTunnel.name)}`} /> {hoveredTunnel.name}
+                    </b>
+                    <div className="row">
+                      <span className="mono">
+                        {hoveredTunnel.entry?.server.name} → {hoveredTunnel.exit?.server.name}
                       </span>
                     </div>
-                  )}
-                  <div className="row">
-                    <span>{t("t.transport")}</span>
-                    <span className="mono">
-                      {transportLabel(hoveredTunnel.transport, hoveredTunnel.via)} · {hoveredTunnel.profile}
-                    </span>
-                  </div>
-                  {hoveredTunnel.error && hoveredTunnel.state !== "up" && <div className="tip-err">{hoveredTunnel.error}</div>}
-                  <div className="tip-foot">{t("map.clickOpen")}</div>
-                </>
-              )}
-            </div>
-          )}
-          <p className="sr-only" id="map-alt">
-            {t("alt.prefix")} {servers.map((s) => s.name).join(", ")}; {tunnels.map((x) => `${x.title}: ${t(`command.path.${healthOf(x.name)}`)}`).join(", ")}
-          </p>
-        </div>
-      </section>
-
-      <div className="dash-grid">
-        <Card
-          title={t("t.title")}
-          sub={tunnels.length ? t("t.sub", { up: num(up.length), all: num(tunnels.length) }) : undefined}
-          actions={
-            <button className="btn btn-ghost btn-sm" type="button" onClick={() => navigate({ page: "tunnels" })}>
-              {t("t.all")}
-              <Icon name="chevron" size={16} />
-            </button>
-          }
-          flush
+                    <div className="row">{t(`command.path.${healthOf(hoveredTunnel.name)}`)}</div>
+                    <div className="row">
+                      <span>{t("t.rate")}</span>
+                      <span className="num" dir="ltr">
+                        {hoveredTunnel.state === "up" && healthOf(hoveredTunnel.name) !== "stale" ? `${num(rateParts(hoveredTunnel.rate).value, rateParts(hoveredTunnel.rate).decimals)} ${rateParts(hoveredTunnel.rate).unit}` : "—"}
+                      </span>
+                    </div>
+                    <div className="row">
+                      <span>{t("tun.conns")}</span>
+                      <span className="num">{hoveredTunnel.state === "up" && healthOf(hoveredTunnel.name) !== "stale" ? num(hoveredTunnel.connections) : "—"}</span>
+                    </div>
+                    {hoveredTunnel.rtt != null && healthOf(hoveredTunnel.name) !== "stale" && (
+                      <div className="row">
+                        <span>{t("tun.rtt")}</span>
+                        <span className="num" dir="ltr">
+                          {num(hoveredTunnel.rtt, 0)} ms
+                        </span>
+                      </div>
+                    )}
+                    <div className="row">
+                      <span>{t("t.transport")}</span>
+                      <span className="mono">
+                        {transportLabel(hoveredTunnel.transport, hoveredTunnel.via)} · {hoveredTunnel.profile}
+                      </span>
+                    </div>
+                    {hoveredTunnel.error && hoveredTunnel.state !== "up" && <div className="tip-err">{hoveredTunnel.error}</div>}
+                    <div className="tip-foot">{t("map.clickOpen")}</div>
+                  </>
+                )}
+              </div>
+            )}
+            <p className="sr-only" id="map-alt">
+              {t("alt.prefix")} {servers.map((s) => s.name).join(", ")}; {tunnels.map((x) => `${x.title}: ${t(`command.path.${healthOf(x.name)}`)}`).join(", ")}
+            </p>
+          </div>
+        </section>
+        <OpsOverview
+          stale={live.state === "lost"}
+          onPrimary={() => navigate({ page: "tunnels", easy: true })}
+          onServers={() => navigate({ page: "servers" })}
         >
-          {tunnels.length === 0 ? (
-            <Empty
-              icon="tunnels"
-              title={t("t.emptyTitle")}
-              text={online.length < 2 ? t("tun.needTwo") : t("t.empty")}
-              action={
-                <button className="btn btn-primary btn-sm" type="button" onClick={() => navigate({ page: online.length < 2 ? "servers" : "tunnels" })}>
-                  <Icon name="plus" size={18} />
-                  {online.length < 2 ? t("srv.add") : t("tun.new")}
-                </button>
-              }
-            />
-          ) : (
-            <ul className="t-list">
+          {attention.length > 0 ? (
+            <section className={`att-top ${danger ? "danger" : "warn"}`} aria-labelledby="att-h">
+              <h3 id="att-h">
+                <Icon name="alert" size={18} />
+                {t("att.title")}
+                <span className="att-count num">{num(attention.length)}</span>
+              </h3>
+              <ul className="att-list">
+                {attention.map((a) => (
+                  <li key={a.key} className={a.tone}>
+                    <span className="att-icon" aria-hidden="true">
+                      <Icon name={a.icon} size={16} />
+                    </span>
+                    <span className="att-text">{a.text}</span>
+                    {a.action && (
+                      <button className="btn btn-ghost btn-xs" type="button" onClick={a.action[1]}>
+                        {a.action[0]}
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : live.state !== "lost" ? (
+            <p className="ops-clear"><Icon name="check" size={16} />{lang === "fa" ? "موردی برای بررسی ثبت نشده است." : "No issues reported."}</p>
+          ) : null}
+          {live.state === "lost" && <p className="warn-text small topology-stale" role="status">{t("command.staleHint")}</p>}
+          <div className="topology-index">
+            <h3>{lang === "fa" ? "تانل‌های روی نقشه" : "Tunnel index"} <span className="num">{num(tunnels.length)}</span></h3>
+            {tunnels.length ? <ul>
               {tunnels.map((x) => {
                 const r = rateParts(x.rate);
+                const tone = toneOf(x.name);
                 return (
                   <li key={x.name}>
-                    <button type="button" className={`t-row ${toneOf(x.name)}`} onClick={() => navigate({ page: "tunnels", tunnel: x.name })}>
-                      <span className={`t-mark ${toneOf(x.name)}`} aria-hidden="true" />
-                      <span className="t-main">
-                        <span className={`t-name ${x.label ? "is-label" : ""}`} dir="auto">{x.title}</span>
-                        <span className="t-route">
-                          {x.paired ? (
-                            <>
-                              <span>{x.entry!.server.name}</span>
-                              <Icon name="arrow" size={14} />
-                              <span>{x.exit!.server.name}</span>
-                            </>
-                          ) : (
-                            <span>
-                              {(x.entry ?? x.exit)!.server.name} · {t("t.oneSide")}
-                            </span>
-                          )}
-                        </span>
+                    <button type="button" className="topology-route" onClick={() => navigate({ page: "tunnels", tunnel: x.name })}>
+                      <i className={`dot ${tone}`} aria-hidden="true" />
+                      <span className="topology-route-copy">
+                        <strong dir="auto">{x.title}</strong>
+                        <small className="t-route">
+                          {x.paired ? <><bdi>{x.entry!.server.name}</bdi><Icon name="arrow" size={12} /><bdi>{x.exit!.server.name}</bdi></> : t("t.oneSide")}
+                        </small>
                       </span>
-                      <span className="t-bar" aria-hidden="true">
-                        <i style={{ width: `${toneOf(x.name) === "up" ? Math.max(2, (x.rate / maxRate) * 100) : 0}%` }} />
+                      <span className={`topology-route-health ${tone}`}>
+                        {tone === "up" ? <bdi>{num(r.value, r.decimals)} {r.unit}</bdi> : t(`command.path.${healthOf(x.name)}`)}
                       </span>
-                      <span className={`t-rate num ${toneOf(x.name)}`} dir="ltr">
-                        {toneOf(x.name) === "up" ? (
-                          <>
-                            {num(r.value, r.decimals)} <small>{r.unit}</small>
-                          </>
-                        ) : (
-                          <span dir="auto">{t(`command.path.${healthOf(x.name)}`)}</span>
-                        )}
-                      </span>
-                      <Icon name="chevron" size={16} />
                     </button>
                   </li>
                 );
               })}
-            </ul>
-          )}
-        </Card>
+            </ul> : <p>{t("t.empty")}</p>}
+          </div>
+          <SectionGuide section="map" />
+        </OpsOverview>
 
-        <div className="dash-side">
-          {attention.length === 0 && (
-            <Card title={t("att.title")} sub={t("att.clearText")}>
-              <div className="all-clear">
-                <span className="ok-mark" aria-hidden="true">
-                  <Icon name="check" size={20} />
-                </span>
-                <span>{t("att.clear")}</span>
-              </div>
-            </Card>
-          )}
-          <Card
-            title={t("m.load")}
-            actions={
-              <button className="btn btn-ghost btn-sm" type="button" onClick={() => navigate({ page: "servers" })}>
-                {t("t.all")}
-                <Icon name="chevron" size={16} />
-              </button>
-            }
-          >
-            <ul className="mini-srv">
-              {servers.map((s) => {
-                const cpu = s.health?.cpu_pct ?? null;
-                return (
-                  <li key={s.id}>
-                    <i className={`dot ${s.online ? "up" : "down"}`} aria-hidden="true" />
-                    <span className="nm">{s.name}</span>
-                    <span className={`mini-bar ${cpu != null && cpu > 85 ? "hot" : ""}`} aria-hidden="true">
-                      <i style={{ width: `${s.online && cpu != null ? Math.max(2, Math.min(100, cpu)) : 0}%` }} />
-                    </span>
-                    <span className="num small">{s.online && cpu != null ? `${num(Math.round(cpu))}%` : t("srv.offline")}</span>
-                  </li>
-                );
-              })}
-            </ul>
-          </Card>
-        </div>
       </div>
     </div>
   );

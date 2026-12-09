@@ -337,6 +337,13 @@ pub struct Bench {
     /// Measurements used the shorter throughput sampling window.
     #[serde(default)]
     pub quick: bool,
+    /// Measure every candidate with a successful probe, rather than a shortlist.
+    #[serde(default)]
+    pub full_matrix: bool,
+    #[serde(default)]
+    pub speed_total: Option<usize>,
+    #[serde(default)]
+    pub speed_done: usize,
     /// `probe`, `speed`, `done`, `stopped` or `failed`.
     pub state: String,
     /// Unix milliseconds.
@@ -421,6 +428,9 @@ pub struct Ask {
     /// Use a shorter throughput window; it does not change probes or candidates.
     #[serde(default)]
     pub quick: bool,
+    /// Run throughput on all paths that passed the probe.
+    #[serde(default)]
+    pub full_matrix: bool,
     /// Where to dial a server instead of its address, over IPv4 and over IPv6 (the tests,
     /// on one machine: a loopback address is never a server's address). Not read from a
     /// request.
@@ -611,6 +621,7 @@ pub fn start(hub: &Arc<Hub>, ask: Ask) -> Result<String> {
         bail!("same_server");
     }
     if !matches!(ask.profile.as_str(), "balanced" | "ultraspeed" | "gaming")
+        || (ask.quick && ask.full_matrix)
         || ask.sni.as_deref().is_some_and(|s| !valid_sni(s))
         || ask.wireguard.as_ref().is_some_and(|p| !p.valid())
     {
@@ -626,6 +637,7 @@ pub fn start(hub: &Arc<Hub>, ask: Ask) -> Result<String> {
         }
     }
     let (candidates, ipv6) = candidates(hub, &views, &ask)?;
+    let candidate_count = candidates.len() as u64;
     let id = random_hex(8)?;
     {
         let mut runs = hub.bench.lock();
@@ -648,6 +660,9 @@ pub fn start(hub: &Arc<Hub>, ask: Ask) -> Result<String> {
             exit: ask.exit.clone(),
             profile: ask.profile.clone(),
             quick: ask.quick,
+            full_matrix: ask.full_matrix,
+            speed_total: None,
+            speed_done: 0,
             state: "probe".into(),
             started: now() * 1000,
             finished: None,
@@ -669,7 +684,12 @@ pub fn start(hub: &Arc<Hub>, ask: Ask) -> Result<String> {
         let budget = BUDGET
             + Duration::from_secs(
                 if ask.external_engines { 35 } else { 0 }
-                    + if ask.wireguard.is_some() { 18 } else { 0 },
+                    + if ask.wireguard.is_some() { 18 } else { 0 }
+                    + if ask.full_matrix {
+                        (candidate_count * 14).min(600)
+                    } else {
+                        0
+                    },
             );
         let ran = tokio::time::timeout(budget, run_all(&hub, &run, &token, &ask, &stop)).await;
         let stopped = stop.load(Ordering::SeqCst);
@@ -803,6 +823,62 @@ async fn run_all(
         score(b);
     });
     let probed = hub.bench.get(id).ok_or_else(|| anyhow!("gone"))?;
+    let picked = speed_candidates(&probed, ask.full_matrix);
+    hub.bench.with(id, |b| b.speed_total = Some(picked.len()));
+    for c in picked {
+        if stop.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+        let dialer = if c.listener == ask.entry {
+            &ask.exit
+        } else {
+            &ask.entry
+        };
+        hub.bench
+            .candidate(id, &c.key, |x| x.state = "speed".into());
+        let port = c.port.unwrap_or(ask.port);
+        let got = measure(
+            hub,
+            &c,
+            dialer,
+            token,
+            &ask.profile,
+            port,
+            SPEED_PING,
+            speed_seconds(ask.quick),
+        )
+        .await;
+        hub.bench.candidate(id, &c.key, |x| {
+            let (port, m) = &got;
+            if m.ok {
+                x.port = port.or(x.port);
+                x.download_mbps = m.download_mbps;
+                x.upload_mbps = m.upload_mbps;
+                x.loaded = m.loaded.clone();
+                x.state = "ok".into();
+            } else {
+                // It got through the probe but not this: it is not reliable.
+                x.state = "fail".into();
+                x.error = m.error.clone();
+            }
+        });
+        hub.bench.with(id, |b| {
+            b.speed_done += 1;
+            score(b);
+        });
+    }
+    Ok(())
+}
+
+fn speed_candidates(probed: &Bench, full_matrix: bool) -> Vec<Candidate> {
+    if full_matrix {
+        return probed
+            .candidates
+            .iter()
+            .filter(|c| c.state == "ok")
+            .cloned()
+            .collect();
+    }
     let mut ranked: Vec<&Candidate> = probed
         .candidates
         .iter()
@@ -849,46 +925,7 @@ async fn run_all(
             picked.push(c.clone());
         }
     }
-    for c in picked {
-        if stop.load(Ordering::SeqCst) {
-            return Ok(());
-        }
-        let dialer = if c.listener == ask.entry {
-            &ask.exit
-        } else {
-            &ask.entry
-        };
-        hub.bench
-            .candidate(id, &c.key, |x| x.state = "speed".into());
-        let port = c.port.unwrap_or(ask.port);
-        let got = measure(
-            hub,
-            &c,
-            dialer,
-            token,
-            &ask.profile,
-            port,
-            SPEED_PING,
-            speed_seconds(ask.quick),
-        )
-        .await;
-        hub.bench.candidate(id, &c.key, |x| {
-            let (port, m) = &got;
-            if m.ok {
-                x.port = port.or(x.port);
-                x.download_mbps = m.download_mbps;
-                x.upload_mbps = m.upload_mbps;
-                x.loaded = m.loaded.clone();
-                x.state = "ok".into();
-            } else {
-                // It got through the probe but not this: it is not reliable.
-                x.state = "fail".into();
-                x.error = m.error.clone();
-            }
-        });
-        hub.bench.with(id, score);
-    }
-    Ok(())
+    picked
 }
 
 /// One candidate: a listener on one server, a dialer on the other.
@@ -1177,6 +1214,9 @@ mod tests {
             exit: "b".into(),
             profile: profile.into(),
             quick: false,
+            full_matrix: false,
+            speed_total: None,
+            speed_done: 0,
             state: "done".into(),
             started: 0,
             finished: None,
@@ -1185,6 +1225,33 @@ mod tests {
             error: None,
             ipv6: None,
         }
+    }
+
+    #[test]
+    fn full_matrix_measures_every_successful_probe_including_the_other_engine_direction() {
+        let mut candidates = Vec::new();
+        for (i, transport) in ["tcpmux", "kcp", "ws", "wss", "quic", "haproxy", "haproxy"]
+            .into_iter()
+            .enumerate()
+        {
+            let mut item = cand(&i.to_string(), "ok", 10.0, None);
+            item.transport = transport.into();
+            candidates.push(item);
+        }
+        let mut failed = cand("failed", "fail", 10.0, None);
+        failed.transport = "tcpmux".into();
+        candidates.push(failed);
+        let b = bench("balanced", candidates);
+        let all = speed_candidates(&b, true);
+        assert_eq!(all.len(), 7);
+        assert_eq!(
+            all.iter()
+                .filter(|item| item.transport == "haproxy")
+                .count(),
+            2
+        );
+        assert!(!all.iter().any(|item| item.key == "failed"));
+        assert!(speed_candidates(&b, false).len() < all.len());
     }
 
     #[test]
@@ -1242,6 +1309,7 @@ mod tests {
             external_engines: false,
             wireguard: None,
             quick: false,
+            full_matrix: false,
             hosts: HashMap::from([(b.clone(), "192.0.2.2".to_owned())]),
             hosts6: HashMap::new(),
         };
@@ -1293,6 +1361,7 @@ mod tests {
             external_engines,
             wireguard: None,
             quick: false,
+            full_matrix: false,
             hosts: HashMap::from([("b".into(), "192.0.2.2".into())]),
             hosts6: HashMap::new(),
         };

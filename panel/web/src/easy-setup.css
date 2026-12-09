@@ -1,0 +1,28 @@
+.easy-setup {
+  display: grid;
+  gap: var(--sp-3);
+}
+.easy-setup > p {
+  margin-block: 0;
+}
+.easy-setup .command-metrics {
+  padding: var(--sp-2);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.easy-setup .command-metrics > div {
+  padding-inline: var(--sp-2);
+  border: 0;
+}
+.easy-setup .command-metrics dd {
+  margin-block-start: var(--sp-2);
+}
+.easy-setup > p[role="status"] {
+  padding: var(--sp-3);
+  border-inline-start: 3px solid var(--accent-strong);
+  background: var(--surface);
+}
+@media (max-width: 560px) {
+  .easy-setup .command-metrics { grid-template-columns: minmax(0, 1fr); }
+}
